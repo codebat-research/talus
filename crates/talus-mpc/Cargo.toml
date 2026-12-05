@@ -1,0 +1,28 @@
+[package]
+name = "talus-mpc"
+version = "0.1.0"
+edition = "2021"
+description = "TALUS MPC protocol: two-online-round threshold ML-DSA with a dealer-free DKG and CEF"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+talus-core = { workspace = true }
+rand = { workspace = true }
+rand_chacha = { workspace = true }
+sha3 = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+zeroize = { workspace = true }
+anyhow = "1"
+# Data-parallelism for the single-process reference: the offline preprocess runs its
+# per-coordinate ρ-gen and CEF loops across cores. Deterministic — each coordinate
+# seeds its own child RNG from the main stream, so results are core-count-independent.
+rayon = "1.11"
+# Ed25519 identity signatures for the authenticated offline transcript (Blame module).
+# `ring` is already the workspace crypto backend (mTLS transport via rustls), so this
+# reuses it rather than introducing a second signature library. The classical identity
+# layer shares the mTLS PKI trust root; the THRESHOLD signature output stays ML-DSA.
+ring = { version = "0.17", default-features = false }

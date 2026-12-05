@@ -1,0 +1,50 @@
+# TALUS-MPC committee config for the reference harness (talus.toml).
+#
+# ONE file for the whole committee — the same file ships to every node; the only
+# per-node value is that node's id (the `id` field below, or a `--id` override on
+# the command line). Loaded + validated by `talus_bench::net_config`.
+#
+# Run a node:   distributed_setup --config talus.toml --id <k>
+#
+# Validation rejects an inconsistent deployment before any socket opens:
+#   * honest majority:  parties >= 2*threshold - 1
+#   * every party 1..=parties has exactly one [[peers]] entry
+#   * every addr is a valid host:port; every id is in range
+#   * level is one of ML-DSA-44 | ML-DSA-65 | ML-DSA-87
+
+# This node's party id. Optional here — usually supplied per-node via `--id` so the
+# file itself stays identical across the committee. Uncomment to pin one node:
+# id = 1
+
+[committee]
+parties   = 5             # n = |C|
+threshold = 3             # T
+level     = "ML-DSA-44"   # ML-DSA-44 | ML-DSA-65 | ML-DSA-87
+
+# Every committee member's REACHABLE address (addresses below are documentation examples).
+[[peers]]
+id = 1
+addr = "192.0.2.1:7001"
+[[peers]]
+id = 2
+addr = "192.0.2.2:7001"
+[[peers]]
+id = 3
+addr = "192.0.2.3:7001"
+[[peers]]
+id = 4
+addr = "192.0.2.4:7001"
+[[peers]]
+id = 5
+addr = "192.0.2.5:7001"
+
+[tls]
+# Directory of the externally-provisioned mesh PKI (PEM files named by the
+# `talus_bench::tls` *_FILE constants). The bundled `gen_certs` binary produces a
+# TEST-ONLY PKI in this layout; a deployment supplies real, HSM-backed certs.
+certs_dir = "/etc/talus/certs"
+
+[liveness]
+# Per-round wait bound in seconds. Unset = unbounded. A withholding party that
+# trips this is routed to blame in a deployment.
+round_timeout_secs = 30
