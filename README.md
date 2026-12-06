@@ -199,6 +199,14 @@ party's outcome and party 1's `prep_ms` / `prep_bytes`, and exits nonzero on fai
 scripts/e2e_localhost.sh
 ```
 
+PowerShell and cmd do not run `.sh` files themselves; typing the path there returns at once
+without running anything. On Windows, start the script from a Git Bash window, or pass it to Git
+Bash explicitly from PowerShell:
+
+```powershell
+& "C:\Program Files\Git\bin\bash.exe" scripts/e2e_localhost.sh
+```
+
 `cargo e2e <switches>` runs one party (`e2e_v651_tags`) with the switches given.
 
 What the script does, by hand:
