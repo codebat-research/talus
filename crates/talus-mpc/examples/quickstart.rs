@@ -24,7 +24,8 @@
 //!
 //! Options (all optional): `--t T` (default 3), `--n N` (default 5, needs
 //! N >= 2T-1), `--level 44|65|87` (default 65), `--seed U64` (reproducible run;
-//! the default draws OS entropy). The preprocessing uses rayon; set
+//! the default draws OS entropy), `--iter K` (sign K times under one key, then print
+//! mean wall times; default 1). The preprocessing uses rayon; set
 //! `RAYON_NUM_THREADS` to limit the cores it uses.
 
 use std::collections::HashMap;
@@ -44,7 +45,9 @@ use talus_mpc::{
     dealer_free_keygen,
     nonce_ledger::{q_s_cap, sid_from_commitment, ConsumedLedger},
     preprocess::preprocess_one,
-    sign::{compute_partial_response_mpc, echo_admits, echo_digest, mpc_online_sign, MpcSignResult},
+    sign::{
+        compute_partial_response_mpc, echo_admits, echo_digest, mpc_online_sign, MpcSignResult,
+    },
     w1_commit::verify_w1_opening,
 };
 
@@ -56,27 +59,37 @@ struct Args {
     n: usize,
     level: u32,
     seed: Option<u64>,
+    iter: usize,
 }
 
 fn usage() -> &'static str {
-    "usage: quickstart [--t T] [--n N] [--level 44|65|87] [--seed U64]\n\
-     defaults: --t 3 --n 5 --level 65; requires 1 <= T and N >= 2T-1"
+    "usage: quickstart [--t T] [--n N] [--level 44|65|87] [--seed U64] [--iter K]\n\
+     defaults: --t 3 --n 5 --level 65 --iter 1; requires 1 <= T and N >= 2T-1"
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut a = Args { t: 3, n: 5, level: 65, seed: None };
+    let mut a = Args {
+        t: 3,
+        n: 5,
+        level: 65,
+        seed: None,
+        iter: 1,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         if flag == "-h" || flag == "--help" {
             return Err(String::new());
         }
-        let val = it.next().ok_or_else(|| format!("missing value for {flag}"))?;
+        let val = it
+            .next()
+            .ok_or_else(|| format!("missing value for {flag}"))?;
         let bad = |_| format!("bad value for {flag}: {val}");
         match flag.as_str() {
             "--t" => a.t = val.parse().map_err(bad)?,
             "--n" => a.n = val.parse().map_err(bad)?,
             "--level" => a.level = val.parse().map_err(bad)?,
             "--seed" => a.seed = Some(val.parse().map_err(bad)?),
+            "--iter" => a.iter = val.parse().map_err(bad)?,
             _ => return Err(format!("unknown option {flag}")),
         }
     }
@@ -93,6 +106,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.n > 255 {
         return Err("--n must be at most 255".into());
+    }
+    if a.iter < 1 {
+        return Err("--iter must be at least 1".into());
     }
     if ![44, 65, 87].contains(&a.level) {
         return Err(format!("--level must be 44, 65 or 87, not {}", a.level));
@@ -114,7 +130,10 @@ fn run<P: MlDsaLevel>(args: &Args) -> Result<(), String> {
     let total = Instant::now();
 
     println!("TALUS quick start (one process, simulated parties, no network)");
-    println!("  parameters : ML-DSA-{}, threshold T = {t}, committee n = {n}", args.level);
+    println!(
+        "  parameters : ML-DSA-{}, threshold T = {t}, committee n = {n}",
+        args.level
+    );
     println!(
         "  rng        : {}",
         match args.seed {
@@ -136,115 +155,176 @@ fn run<P: MlDsaLevel>(args: &Args) -> Result<(), String> {
 
     let signers: HashMap<PartyId, _> = signers.into_iter().map(|s| (s.party_id, s)).collect();
     let quorum: Vec<PartyId> = (1..=t as PartyId).collect();
-    let mut ledgers: HashMap<PartyId, ConsumedLedger> =
-        quorum.iter().map(|&p| (p, ConsumedLedger::new(q_s_cap::<P>()))).collect();
+    let mut ledgers: HashMap<PartyId, ConsumedLedger> = quorum
+        .iter()
+        .map(|&p| (p, ConsumedLedger::new(q_s_cap::<P>())))
+        .collect();
     println!("             signing quorum S = {quorum:?}");
 
-    let mut attempts = 0usize;
-    let mut online_rejects = 0usize;
-    let sig = loop {
-        // 2. Preprocessing: raw attempts until one passes the offline checks.
-        let t1 = Instant::now();
-        let nonce = loop {
-            if attempts >= MAX_ATTEMPTS {
-                return Err(format!("no preprocessed entry after {MAX_ATTEMPTS} raw attempts"));
-            }
-            attempts += 1;
-            let ta = Instant::now();
-            match preprocess_one::<P>(&coord, &quorum, &mut rng) {
-                Some(nonce) => {
-                    println!(
-                        "[preprocess] attempt {attempts}: passed clearance ({})",
-                        secs(ta.elapsed())
-                    );
-                    break nonce;
+    // Per signature: (raw attempts, online rejections, preprocessing wall time of all
+    // attempts, wall time of the passing attempt, online wall time of rounds 1 and 2).
+    let mut stats: Vec<(usize, usize, Duration, Duration, Duration)> = Vec::new();
+    for it in 1..=args.iter {
+        if args.iter > 1 {
+            println!("== signature {it} of {}", args.iter);
+        }
+        let mut attempts = 0usize;
+        let mut online_rejects = 0usize;
+        let mut pre_total = Duration::ZERO;
+        let sig = loop {
+            // 2. Preprocessing: raw attempts until one passes the offline checks.
+            let t1 = Instant::now();
+            let (nonce, pass_time) = loop {
+                if attempts >= MAX_ATTEMPTS {
+                    return Err(format!(
+                        "no preprocessed entry after {MAX_ATTEMPTS} raw attempts"
+                    ));
                 }
-                None => println!(
-                    "[preprocess] attempt {attempts}: failed clearance, discarded ({})",
-                    secs(ta.elapsed())
-                ),
+                attempts += 1;
+                let ta = Instant::now();
+                match preprocess_one::<P>(&coord, &quorum, &mut rng) {
+                    Some(nonce) => {
+                        let pass_time = ta.elapsed();
+                        println!(
+                            "[preprocess] attempt {attempts}: passed clearance ({})",
+                            secs(ta.elapsed())
+                        );
+                        break (nonce, pass_time);
+                    }
+                    None => println!(
+                        "[preprocess] attempt {attempts}: failed clearance, discarded ({})",
+                        secs(ta.elapsed())
+                    ),
+                }
+            };
+            let pre_time = t1.elapsed();
+            pre_total += pre_time;
+
+            let t2 = Instant::now();
+            // Nonce-reuse guard: every quorum member consumes this entry's sid before
+            // releasing anything that depends on its nonce share.
+            let sid = sid_from_commitment(&nonce.com_w1);
+            for &pid in &quorum {
+                ledgers
+                    .get_mut(&pid)
+                    .expect("ledger for every quorum member")
+                    .try_consume(&sid, &nonce.signing_set, &quorum)
+                    .map_err(|r| format!("nonce ledger refused party {pid}: {r:?}"))?;
+            }
+
+            // Online Round 1: open the committed w1; each quorum member checks the
+            // opening and the echo digests must agree.
+            let mut digests = Vec::with_capacity(quorum.len());
+            for _ in &quorum {
+                if !verify_w1_opening::<P>(&nonce.w1, &nonce.w1_opening, &nonce.com_w1) {
+                    return Err("Round 1: w1 opening does not match the commitment".into());
+                }
+                digests.push(echo_digest::<P>(&nonce.w1, &nonce.com_w1, message));
+            }
+            if !digests.iter().all(|d| echo_admits(d, &digests)) {
+                return Err("Round 1: echo digests disagree, abort".into());
+            }
+            println!("[online]     round 1 done: w1 opened and checked, echo digests agree");
+
+            // Online Round 2: partial responses z_i = y_i + c * s1_i, then aggregation.
+            let c_tilde = compute_challenge_hash::<P>(&nonce.w1, message, &pk);
+            let c_poly = sample_challenge_poly(c_tilde.as_ref(), P::TAU);
+            let mut z_shares = HashMap::new();
+            for &pid in &quorum {
+                let y_i = nonce.y_shares.get(&pid).ok_or("missing nonce share")?;
+                z_shares.insert(
+                    pid,
+                    compute_partial_response_mpc::<P>(&signers[&pid], y_i, &c_poly),
+                );
+            }
+            let result = mpc_online_sign::<P>(&nonce, message, &z_shares, &coord);
+            let online_time = t2.elapsed();
+            match result {
+                MpcSignResult::Success(sig) => {
+                    println!(
+                        "[online]     round 2 done: {} partial responses aggregated ({})",
+                        quorum.len(),
+                        secs(online_time)
+                    );
+                    println!(
+                        "             preprocessing wall time for this entry: {}",
+                        secs(pre_time)
+                    );
+                    stats.push((attempts, online_rejects, pre_total, pass_time, online_time));
+                    break sig;
+                }
+                other => {
+                    // Standard ML-DSA norm/hint rejection after Round 2: the entry is
+                    // spent (z_i were released), so start over with a fresh one.
+                    online_rejects += 1;
+                    let why = match other {
+                        MpcSignResult::ZBoundFail => "z norm check",
+                        MpcSignResult::HintFail => "hint count check",
+                        _ => "post-signing verification",
+                    };
+                    println!("[online]     round 2 rejected by the {why}; entry spent, preprocessing a fresh one");
+                }
             }
         };
-        let pre_time = t1.elapsed();
 
-        let t2 = Instant::now();
-        // Nonce-reuse guard: every quorum member consumes this entry's sid before
-        // releasing anything that depends on its nonce share.
-        let sid = sid_from_commitment(&nonce.com_w1);
-        for &pid in &quorum {
-            ledgers
-                .get_mut(&pid)
-                .expect("ledger for every quorum member")
-                .try_consume(&sid, &nonce.signing_set, &quorum)
-                .map_err(|r| format!("nonce ledger refused party {pid}: {r:?}"))?;
-        }
-
-        // Online Round 1: open the committed w1; each quorum member checks the
-        // opening and the echo digests must agree.
-        let mut digests = Vec::with_capacity(quorum.len());
-        for _ in &quorum {
-            if !verify_w1_opening::<P>(&nonce.w1, &nonce.w1_opening, &nonce.com_w1) {
-                return Err("Round 1: w1 opening does not match the commitment".into());
+        // 3. Verification with the crate's FIPS 204 verifier (empty context).
+        let sig_bytes = sig.to_bytes();
+        let ok = sig.verify(&pk, message);
+        let tampered = sig.verify(&pk, b"hello TALUS!");
+        println!(
+            "[result]     signature {} bytes (FIPS 204 encoding)",
+            sig_bytes.len()
+        );
+        println!(
+            "             verify: {}",
+            if ok { "accepted" } else { "REJECTED" }
+        );
+        println!(
+            "             tampered message: {}",
+            if tampered {
+                "ACCEPTED (unexpected)"
+            } else {
+                "rejected"
             }
-            digests.push(echo_digest::<P>(&nonce.w1, &nonce.com_w1, message));
-        }
-        if !digests.iter().all(|d| echo_admits(d, &digests)) {
-            return Err("Round 1: echo digests disagree, abort".into());
-        }
-        println!("[online]     round 1 done: w1 opened and checked, echo digests agree");
-
-        // Online Round 2: partial responses z_i = y_i + c * s1_i, then aggregation.
-        let c_tilde = compute_challenge_hash::<P>(&nonce.w1, message, &pk);
-        let c_poly = sample_challenge_poly(c_tilde.as_ref(), P::TAU);
-        let mut z_shares = HashMap::new();
-        for &pid in &quorum {
-            let y_i = nonce.y_shares.get(&pid).ok_or("missing nonce share")?;
-            z_shares.insert(pid, compute_partial_response_mpc::<P>(&signers[&pid], y_i, &c_poly));
-        }
-        let result = mpc_online_sign::<P>(&nonce, message, &z_shares, &coord);
-        let online_time = t2.elapsed();
-        match result {
-            MpcSignResult::Success(sig) => {
-                println!(
-                    "[online]     round 2 done: {} partial responses aggregated ({})",
-                    quorum.len(),
-                    secs(online_time)
-                );
-                println!("             preprocessing wall time for this entry: {}", secs(pre_time));
-                break sig;
-            }
-            other => {
-                // Standard ML-DSA norm/hint rejection after Round 2: the entry is
-                // spent (z_i were released), so start over with a fresh one.
-                online_rejects += 1;
-                let why = match other {
-                    MpcSignResult::ZBoundFail => "z norm check",
-                    MpcSignResult::HintFail => "hint count check",
-                    _ => "post-signing verification",
-                };
-                println!("[online]     round 2 rejected by the {why}; entry spent, preprocessing a fresh one");
-            }
-        }
-    };
-
-    // 3. Verification with the crate's FIPS 204 verifier (empty context).
-    let sig_bytes = sig.to_bytes();
-    let ok = sig.verify(&pk, message);
-    let tampered = sig.verify(&pk, b"hello TALUS!");
-    println!("[result]     signature {} bytes (FIPS 204 encoding)", sig_bytes.len());
-    println!("             verify: {}", if ok { "accepted" } else { "REJECTED" });
-    println!(
-        "             tampered message: {}",
-        if tampered { "ACCEPTED (unexpected)" } else { "rejected" }
-    );
-    println!(
+        );
+        println!(
         "             preprocessing attempts: {attempts} raw, {online_rejects} online rejection(s)"
     );
-    println!("             total wall time: {}", secs(total.elapsed()));
-
-    if !ok || tampered {
-        return Err("verification check failed".into());
+        if !ok || tampered {
+            return Err("verification check failed".into());
+        }
     }
+
+    if args.iter > 1 {
+        type Stat = (usize, usize, Duration, Duration, Duration);
+        let k = stats.len() as f64;
+        let mean = |f: &dyn Fn(&Stat) -> f64| stats.iter().map(f).sum::<f64>() / k;
+        println!(
+            "== summary over {} signatures (wall time of this single-process simulation)",
+            stats.len()
+        );
+        println!(
+            "             raw preprocessing attempts per signature: mean {:.2}",
+            mean(&|s| s.0 as f64)
+        );
+        println!(
+            "             online rejections in total: {}",
+            stats.iter().map(|s| s.1).sum::<usize>()
+        );
+        println!(
+            "             preprocessing per signature (all attempts): mean {:.2} s",
+            mean(&|s| s.2.as_secs_f64())
+        );
+        println!(
+            "             passing preprocessing attempt: mean {:.2} s",
+            mean(&|s| s.3.as_secs_f64())
+        );
+        println!(
+            "             online rounds 1 and 2 (in process, no network): mean {:.1} ms",
+            mean(&|s| s.4.as_secs_f64() * 1e3)
+        );
+    }
+    println!("             total wall time: {}", secs(total.elapsed()));
     Ok(())
 }
 
@@ -256,7 +336,11 @@ fn main() -> ExitCode {
                 eprintln!("error: {e}");
             }
             eprintln!("{}", usage());
-            return if e.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(2) };
+            return if e.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            };
         }
     };
     let res = match args.level {
