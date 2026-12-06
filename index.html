@@ -1,254 +1,175 @@
 <!doctype html>
-<html lang="en" data-type="software" data-radius="sharp" data-ground="sand" data-buttons="tonal" data-motion>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>TALUS: threshold signing for ML-DSA, the NIST post-quantum standard</title>
-<meta name="description" content="A research protocol in which several parties produce one standard ML-DSA signature together, in two online rounds, with no machine holding the whole key.">
-<meta property="og:type" content="website">
-<meta property="og:title" content="TALUS: threshold signing for ML-DSA">
-<meta property="og:description" content="Several parties produce one standard ML-DSA signature in two online rounds.">
-<meta property="og:image" content="https://talus-pqc.org/share.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#ffffff">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TALUS — Threshold ML-DSA</title>
+<meta name="description" content="TALUS is a two-round threshold signing protocol for ML-DSA (FIPS 204). Paper, code and project history.">
 <link rel="canonical" href="https://talus-pqc.org/">
+<meta property="og:type" content="website">
 <meta property="og:url" content="https://talus-pqc.org/">
-<meta name="site-kind" content="software">
-<meta name="page-type" content="software">
+<meta property="og:title" content="TALUS — Threshold ML-DSA via Boundary Clearance">
+<meta property="og:description" content="A two-round threshold signing protocol for ML-DSA (FIPS 204). Paper, code and project history.">
+<meta property="og:image" content="https://talus-pqc.org/share.jpg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"ScholarlyArticle","headline":"TALUS: Threshold ML-DSA via Boundary Clearance","author":[{"@type":"Person","name":"Leo Kao"},{"@type":"Person","name":"Raymond Chang"}],"datePublished":"2026-03-23","url":"https://arxiv.org/abs/2603.22109"}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..700&family=Figtree:wght@400..600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/system.css">
-<link rel="stylesheet" href="assets/ui/cards.css">
-<link rel="stylesheet" href="assets/motion/motion.css">
-<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
-<link rel="stylesheet" href="assets/layout/layout.css">
-<link rel="stylesheet" href="assets/icons/icon.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;1,400&family=Source+Serif+4:ital,wght@0,600;1,400&display=swap">
 <style>
-:root {
-  --p-bg: #ffffff; --p-surface: #f2f2f2; --p-ink: #1a1d21; --p-muted: #686a6d;
-  --p-accent: #0e7c74; --p-accent-ink: #ffffff; --p-action: #0e7c74; --p-action-ink: #ffffff;
-  --p-inv-bg: #1a1d21; --p-inv-surface: #272a2e; --p-inv-ink: #ffffff; --p-inv-muted: #9fa1a3;
-  --p-inv-accent: #0e7c74; --p-inv-accent-ink: #ffffff; --p-inv-action: #0e7c74; --p-inv-action-ink: #ffffff;
-  --font-display: "Gabarito", system-ui, sans-serif;
-  --font-text: "Figtree", system-ui, sans-serif;
-  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --display-weight: 400;
-  --display-tracking: -0.03em;
-  --display-tracking-xl: -0.04em;
-  --ly-scale: 0.98;
+:root{
+  --bg:#ffffff; --ink:#1a1d21; --text:#2f3338; --muted:#6b7177; --rule:#e4e7e8; --teal:#0e7c74; --tint:#f5f7f7;
 }
-</style>
-<link rel="stylesheet" href="assets/ui/base.css">
-<link rel="stylesheet" href="assets/ui/terminal-run/fragment.css">
-<link rel="stylesheet" href="assets/diagrams/diagram.css">
-<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
-<script src="assets/backgrounds/backgrounds.js"></script>
-<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
-<!-- page CSS: only inside visuals (the hero's terminal frame, the diagram panel, the dated list) -->
-<style>
-  .hero__media.term-frame { background: var(--ground-bg); }
-  .term-frame .stage { position: absolute; inset: 0; }
-  #summary .panel { --p-h: 520px; height: var(--p-h); border-radius: var(--r-lg); background: var(--g-alt); }
-  #history .history-panel { height: 340px; margin-top: var(--s-6); border-radius: var(--r-lg); background: var(--surface); }
-  .dated { list-style: none; margin: 0; padding: 0; }
-  .dated > li { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: var(--s-5); padding-block: var(--s-5); border-bottom: 1px solid var(--line); }
-  .dated > li:first-child { padding-top: 0; }
-  .dated > li > span { font-size: var(--t-lead); line-height: 1.5; }
-  .dated time { font: 400 var(--t-body)/1.9 var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
-  .dated > li:last-child time { color: var(--ink); }
-  .res { margin-top: var(--s-6); }
-  .slides-cover { display: block; aspect-ratio: 16 / 9; border: 1px solid var(--line); }
-  .res .ic-row__title { white-space: normal; }
-  .res .ic-row__meta { white-space: normal; }
-  .corrections { margin-top: var(--s-5); }
-  .corrections summary { cursor: pointer; font-weight: 500; min-height: 44px; display: flex; align-items: center; }
-  .corrections ul { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: grid; gap: var(--s-3); max-width: 60ch; }
-  .people { list-style: none; margin: var(--s-6) 0 0; padding: 0; display: grid; gap: var(--s-4); }
-  .people b { font-weight: 500; font-size: var(--t-lead); display: block; }
-  .people span { color: var(--muted); }
-  @media (max-width: 1279px) { #summary .panel { --p-h: 420px; } .dated > li > span { font-size: var(--t-body); } .dated > li { padding-block: var(--s-4); } }
-  @media (min-width: 640px) and (max-width: 1023px) { #summary .panel { --p-h: 560px; } #history .history-panel { height: 300px; } #team .span-5 { grid-column: 1 / span 6; } #team .span-6.start-7 { display: contents; } #team .slides-cover { grid-column: 7 / span 6; grid-row: 1; align-self: start; } #team .corrections { grid-column: 1 / -1; } }
-  @media (min-width: 640px) and (max-width: 1023px) { .close__word { font-size: 33vw; } }
-  @media (max-width: 639px) {
-    .dated > li > span { font-size: var(--t-body); }
-    .dated > li { padding-block: var(--s-3); }
-    .dated > li { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); }
-    #summary .panel { --p-h: 280px; }
-  }
-</style>
-<style>
-/* compact layout: each section is as tall as its content */
-main > section, main > .section, footer.closing { height: auto !important; min-height: 0 !important; }
-main > section:not(.hero) { padding-block: 96px !important; }
-main > section.hero { padding-block: 72px 88px !important; }
-main > section.hero .hero__grid { min-height: 0 !important; }
-main > section.hero > .wrap { padding-top: 72px; padding-bottom: 24px; }
-footer.closing > .wrap { min-height: 0 !important; }
-.hero-facts { list-style: none; margin: 32px 0 0; padding: 0; display: flex !important; flex-direction: column; gap: 10px; width: 100%; max-width: 46ch; }
-.hero-facts li { display: flex; gap: 12px; align-items: baseline; }
-.hero-facts li::before { content: ""; flex: 0 0 8px; height: 8px; background: #0e7c74; transform: translateY(-1px); }
-@media (max-width: 767px) { main > section:not(.hero) { padding-block: 64px !important; } }
-.hero-sub { font-size: clamp(22px, 2.4vw, 30px); color: #0e7c74; margin: 22px 0 28px; font-style: italic; }
-.hero-fig { margin: 0; border: 1.5px solid #1a1d21; box-shadow: 0 18px 44px rgba(26,29,33,.10); background: #fbfaf7; align-self: center; }
-.hero-fig svg { display: block; width: 100%; height: auto; font-family: Figtree, system-ui, sans-serif; }
-@media (max-width: 767px) { .hero-fig { margin-top: 32px; } }
-main > section.hero h1.hero-mark { margin: 0; line-height: 0; }
-main > section.hero h1.hero-mark img { display: block; width: clamp(260px, 38vw, 560px); height: auto; }
-.tcard { border: 1.5px solid #1a1d21 !important; border-radius: 0 !important; background: #ffffff !important; box-shadow: none !important; padding: 28px 32px !important; }
-.tcard--img { padding: 0 !important; display: block; overflow: hidden; }
-.tcard--img img { display: block; width: 100%; height: auto; }
-ol.dated.tcard { padding: 8px 32px !important; }
-.res.tcard { margin-top: 28px; }
-.res .ic-tile img { filter: grayscale(1) contrast(1.15); }
-#history { border-top: 1px solid #e3e6e7; }
-.co-link { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-.co-link:hover { color: #0e7c74; }
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#131617; --ink:#eef1f1; --text:#cfd5d6; --muted:#8e979a; --rule:#2a3133; --teal:#5cc3b8; --tint:#1a1f20; color-scheme:dark; }
+  .logo-light{display:none} .logo-dark{display:block !important}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 17.5px/1.7 "Source Sans 3",system-ui,sans-serif}
+a{color:var(--teal);text-underline-offset:2px}
+a:hover{text-decoration-thickness:2px}
+.page{max-width:760px;margin:0 auto;padding:0 max(20px,env(safe-area-inset-left,0px))}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:28px 0 18px;border-bottom:1px solid var(--rule)}
+header img{height:26px;width:auto;display:block}
+header nav{display:flex;gap:20px;flex-wrap:wrap;font-size:16px}
+header nav a{color:var(--muted);text-decoration:none}
+header nav a:hover{color:var(--teal)}
+.intro{padding:48px 0 8px}
+.intro .name{display:block;width:min(360px,80%);height:auto;margin:0 0 14px}
+.tagline{margin-top:0;font-weight:400;font:italic 400 26px/1.35 "Source Serif 4",Georgia,serif;color:var(--teal);margin:0 0 28px}
+h2{font:600 22px/1.3 "Source Serif 4",Georgia,serif;color:var(--ink);margin:44px 0 12px}
+p{margin:0 0 16px}
+ul{margin:0 0 16px;padding-left:22px}
+li{margin:4px 0}
+.note{font-size:15.5px;color:var(--muted)}
+.updates{list-style:none;padding:0;margin:0}
+.updates li{display:grid;grid-template-columns:118px 1fr;gap:16px;padding:7px 0;border-bottom:1px solid var(--rule)}
+.updates li:last-child{border-bottom:0}
+.updates time{color:var(--muted);font-variant-numeric:tabular-nums}
+pre{background:var(--tint);padding:14px 16px;border-radius:4px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;color:var(--ink);margin:0 0 16px}
+footer{margin-top:56px;padding:22px 0 40px;border-top:1px solid var(--rule);font-size:15px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+footer a{color:inherit}
+.mark{margin:0 0 6px;line-height:0}
+.mark img{width:min(380px,82%);height:auto}
+.glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0 0 30px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.glance div{padding:12px 14px 12px 0}
+.glance div+div{padding-left:14px;border-left:1px solid var(--rule)}
+.glance dt{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.glance dd{margin:2px 0 0;color:var(--ink);font-size:16px;line-height:1.45}
+.fig{margin:28px 0 30px}
+.fig svg{display:block;width:100%;height:auto;font:15px "Source Sans 3",system-ui,sans-serif}
+.fig figcaption{font-size:15px;color:var(--muted);margin-top:10px;line-height:1.55}
+.fig figcaption b{color:var(--ink);font-weight:600}
+.f-on{fill:var(--bg);stroke:var(--teal);stroke-width:1.6}
+.f-off{fill:var(--bg);stroke:var(--rule);stroke-width:1.6}
+.f-t{fill:var(--ink)} .f-tm{fill:var(--muted)} .f-acc{fill:var(--teal)}
+.f-ln{fill:none;stroke:var(--teal);stroke-width:1.6}
+.f-sig{fill:var(--ink)} .f-ts{fill:var(--bg)}
+.f-ver{fill:var(--bg);stroke:var(--ink);stroke-width:1.6}
+.f-arrow{fill:none;stroke:var(--ink);stroke-width:1.6}
+@media (max-width:560px){ .glance{grid-template-columns:1fr} .glance div+div{padding-left:0;border-left:0;border-top:1px solid var(--rule)} }
+/* Print keeps the dark look. Browsers drop backgrounds when printing unless told to keep them. */
+@media print{
+  :root{ --bg:#131617; --ink:#eef1f1; --text:#cfd5d6; --muted:#8e979a; --rule:#2a3133; --teal:#5cc3b8; --tint:#1a1f20; }
+  html,body{background:var(--bg) !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .logo-light{display:none !important} .logo-dark{display:block !important}
+  @page{margin:0;background:#131617}
+  .page{padding-top:12mm;padding-bottom:12mm}
+  a{text-decoration:none}
+}
+@media (max-width:560px){
+  body{font-size:16.5px}
+  header{flex-direction:column;align-items:flex-start}
+  .updates li{grid-template-columns:1fr;gap:0}
+}
 </style>
 </head>
 <body>
-<!-- type: software (site-kind software; a developer-facing research project)
-     deal: hero split, nav nav-split (dealt nav-cards; re-dealt: no photographs for its cards), close close-word,
-           footer footer-dark, rhythm dark-band, buttons tonal, mark wordmark (dealt arc; the client asked for a plain
-           wordmark), ground sand, palette: the client's own colours through start.mjs brand (teal #0e7c74 on white,
-           ink #1a1d21, from the NIST slides), pairing gabarito, radius sharp
-     effect: none (the client asked for one restrained effect at most: the moment below is it)
-     moments: word-highlight on #idea (dealt after iris-opens, which shifted layout 0.42 in perf.mjs, and marquee-row, which had no real words to carry):
-              the one statement of how TALUS works turns to ink as it is read
-     domain https://talus-pqc.org/ (2026-12-06); repository https://github.com/codebat-research/talus; contact talus@codebat.ai -->
+<div class="page">
 
-<header class="nav">
-  <div class="wrap nav__bar">
-    <a class="skip-link" href="#top">Skip to content</a>
-    <a class="nav__logo" href="#top" aria-label="TALUS home"><img src="assets/talus-logo.svg" alt="TALUS" style="height:22px;width:auto;display:block"></a>
-    <nav class="nav__links" aria-label="Main">
-      <div class="nav__item"><a class="nav__link" href="#summary">Summary</a></div>
-      <div class="nav__item"><a class="nav__link" href="#history">History</a></div>
-      <div class="nav__item"><a class="nav__link" href="#team">Team</a></div>
-      <div class="nav__item"><a class="nav__link" href="#resources">Resources</a></div>
-    </nav>
-    
-    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    </button>
-  </div>
+<header>
+  <a href="./" aria-label="TALUS home">
+    <img class="logo-light" src="assets/talus-logo.svg" alt="TALUS">
+    <img class="logo-dark" src="assets/talus-logo-dark.svg" alt="TALUS" style="display:none">
+  </a>
+  <nav aria-label="Sections">
+    <a href="#about">About</a>
+    <a href="#papers">Papers</a>
+    <a href="#software">Software</a>
+    <a href="#updates">Updates</a>
+    <a href="#team">Team</a>
+  </nav>
 </header>
 
-<main id="top">
-  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
-    <div class="wrap"><div class="hero-text grid hero__grid" style="align-items:center">
-      <div class="hero__text span-8" style="align-self:center">
-                <h1 id="hero-h" class="hero-mark"><img src="assets/talus-logo.svg" alt="TALUS"></h1>
-        <p class="hero-sub">Threshold ML-DSA via Boundary Clearance</p>
-        <p class="hero__lead">Several parties sign together, so no single machine holds the whole key. Two online rounds give one standard ML-DSA signature that any FIPS 204 verifier accepts.</p>
-        <div class="btn-row"><a class="btn btn--primary" href="https://arxiv.org/abs/2603.22109">Read the paper<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#resources">See the slides and code</a></div>
-        <ul class="hero-facts">
-          <li>Standard ML-DSA signatures, accepted by any FIPS 204 verifier.</li>
-          <li>Two online rounds per signature.</li>
-          <li>Any threshold T-of-n.</li>
-        </ul>
-      </div>
-      
-    </div></div>
-  </section>
+<main>
+<section class="intro" id="about">
+  <h1 class="tagline">TALUS: Threshold ML-DSA via Boundary Clearance</h1>
+  <dl class="glance">
+    <div><dt>Output</dt><dd>standard ML-DSA signatures, accepted by any FIPS&nbsp;204 verifier</dd></div>
+    <div><dt>Online</dt><dd>two rounds per signature</dd></div>
+    <div><dt>Threshold</dt><dd>any T of n parties</dd></div>
+  </dl>
+  <p>TALUS is a threshold signing protocol for <a href="https://csrc.nist.gov/pubs/fips/204/final">ML-DSA (FIPS 204)</a>, the NIST post-quantum signature standard. Several parties hold shares of one signing key, and any T of them can sign together; no single machine ever holds the whole key. Signing takes two online rounds, and the result is an ordinary ML-DSA signature that any FIPS 204 verifier accepts.</p>
+  <p>Splitting ML-DSA is hard because a signer retries several times per signature, and the check behind each retry depends on the secret key. TALUS settles that check before the message arrives: a committee prepares candidates in advance and keeps only those that cannot fail, so the online part stays at two rounds for any threshold.</p>
+  <figure class="fig">
+    <svg viewBox="0 0 560 320" role="img" aria-label="Any three of five key holders produce one ML-DSA signature, which a standard FIPS 204 verifier accepts.">
+      <rect class="f-on" x="10" y="30" width="116" height="38"/><text class="f-t" x="68" y="54" text-anchor="middle">Party 1</text><path class="f-ln" d="M126 49 C 178 49, 178 157, 226 157"/><rect class="f-on" x="10" y="84" width="116" height="38"/><text class="f-t" x="68" y="108" text-anchor="middle">Party 2</text><path class="f-ln" d="M126 103 C 178 103, 178 157, 226 157"/><rect class="f-on" x="10" y="138" width="116" height="38"/><text class="f-t" x="68" y="162" text-anchor="middle">Party 3</text><path class="f-ln" d="M126 157 C 178 157, 178 157, 226 157"/><rect class="f-off" x="10" y="192" width="116" height="38"/><text class="f-tm" x="68" y="216" text-anchor="middle">Party 4</text><rect class="f-off" x="10" y="246" width="116" height="38"/><text class="f-tm" x="68" y="270" text-anchor="middle">Party 5</text>
+      <rect class="f-sig" x="226" y="131" width="138" height="52"/>
+      <text class="f-ts" x="295" y="153" text-anchor="middle">one ML-DSA</text><text class="f-ts" x="295" y="172" text-anchor="middle">signature</text>
+      <path class="f-arrow" d="M364 157 H 404"/><path class="f-arrow" d="M398 152 L 405 157 L 398 162"/>
+      <rect class="f-ver" x="406" y="131" width="144" height="52"/>
+      <text class="f-t" x="478" y="153" text-anchor="middle">FIPS 204 verifier</text><text class="f-acc" x="478" y="172" text-anchor="middle">accepted</text>
+    </svg>
+    <figcaption><b>Figure 1.</b> Any three of five key holders produce one ordinary ML-DSA signature. The other two take no part, and the verifier cannot tell the signature was made jointly.</figcaption>
+  </figure>
+  <p class="note">TALUS is a research prototype. Its security analysis relies on an explicit additional assumption and limits the number of signatures per key; the paper states both. The code is not audited and is not for production use.</p>
+</section>
 
-  <section class="section" id="summary" aria-labelledby="summary-h">
-    <div class="wrap">
-      <div class="grid grid--top">
-        <div class="span-5 stack-4">
-          <h2 id="summary-h">How TALUS splits a signature</h2>
-          <p>ML-DSA (FIPS 204) is the new post-quantum signature standard. Splitting it is hard: a signer retries several times per signature, and the check behind each retry depends on the secret key.</p>
-          <p>TALUS settles the key-dependent check before the message arrives. A committee prepares candidates in advance and keeps only those that cannot fail, so signing itself takes two rounds.</p>
-          <p>The security analysis relies on an explicit additional assumption and limits the number of signatures per key; the paper states both.</p>
-        </div>
-        <div class="span-6 start-7">
-          <div class="tcard" data-visual style="display:flex;align-items:center">
-            <svg class="static-dg" viewBox="0 0 600 380" role="img" aria-label="Three of five parties, each holding one key share, produce one signature, which a standard FIPS 204 verifier accepts." style="display:block;width:100%;height:auto;font-family:Figtree,system-ui,sans-serif"><rect x="20" y="40" width="132" height="44" rx="0" fill="#ffffff" stroke="#0e7c74" stroke-width="2"/><text x="38" y="67" font-size="15" fill="#1a1d21">Party 1</text><path d="M152 62 C 210 62, 210 194, 258 194" fill="none" stroke="#0e7c74" stroke-width="2"/><rect x="20" y="102" width="132" height="44" rx="0" fill="#ffffff" stroke="#0e7c74" stroke-width="2"/><text x="38" y="129" font-size="15" fill="#1a1d21">Party 2</text><path d="M152 124 C 210 124, 210 194, 258 194" fill="none" stroke="#0e7c74" stroke-width="2"/><rect x="20" y="164" width="132" height="44" rx="0" fill="#ffffff" stroke="#0e7c74" stroke-width="2"/><text x="38" y="191" font-size="15" fill="#1a1d21">Party 3</text><path d="M152 186 C 210 186, 210 194, 258 194" fill="none" stroke="#0e7c74" stroke-width="2"/><rect x="20" y="226" width="132" height="44" rx="0" fill="#ffffff" stroke="#c9cfd0" stroke-width="2"/><text x="38" y="253" font-size="15" fill="#9aa2a6">Party 4</text><rect x="20" y="288" width="132" height="44" rx="0" fill="#ffffff" stroke="#c9cfd0" stroke-width="2"/><text x="38" y="315" font-size="15" fill="#9aa2a6">Party 5</text><rect x="258" y="164" width="150" height="60" rx="0" fill="#1a1d21"/><text x="333" y="190" font-size="15" fill="#ffffff" text-anchor="middle">One ML-DSA</text><text x="333" y="210" font-size="15" fill="#ffffff" text-anchor="middle">signature</text><path d="M408 194 H 448" stroke="#1a1d21" stroke-width="2"/><path d="M442 189 L 449 194 L 442 199" fill="none" stroke="#1a1d21" stroke-width="2"/><rect x="450" y="164" width="132" height="60" rx="0" fill="#ffffff" stroke="#1a1d21" stroke-width="2"/><text x="516" y="190" font-size="14" fill="#1a1d21" text-anchor="middle">FIPS 204 verifier</text><text x="516" y="210" font-size="14" fill="#0e7c74" text-anchor="middle">accepted</text><text x="86" y="368" font-size="13" fill="#6b7377" text-anchor="middle">any 3 of 5 key holders</text></svg>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
+<section id="papers">
+  <h2>Papers and talks</h2>
+  <ul>
+    <li>Leo Kao and Raymond Chang. <em>TALUS: Threshold ML-DSA via Boundary Clearance.</em> <a href="https://arxiv.org/abs/2603.22109">arXiv:2603.22109</a>, 2026.</li>
+    <li>TALUS preview talk, NIST Multi-Party Threshold Cryptography series, July 2026: <a href="docs/talus-nist-preview-slides-2026-09-11.pdf">slides</a> and <a href="docs/talus-preview-writeup-0.22.pdf">preview write-up</a> (PDF).</li>
+    <li>Leo Kao. <em>FIPS 204-Compatible Threshold ML-DSA via Shamir Nonce DKG.</em> <a href="https://arxiv.org/abs/2601.20917">arXiv:2601.20917</a>, 2026. The predecessor of TALUS.</li>
+  </ul>
+</section>
 
-    <section class="section g2m" id="history" aria-labelledby="history-h">
-    <div class="wrap grid grid--top">
-        <div class="span-5 stack-4">
-          <h2 id="history-h">History of the design</h2>
-          <p>Versions, published attacks and fixes, in the order they happened.</p>
-          
-        </div>
-        <ol class="dated tcard span-6 start-7">
-          <li><time datetime="2025">2025</time><span>Research begins.</span></li>
-          <li><time datetime="2026-01-28">2026-01-28</time><span><a href="https://arxiv.org/abs/2601.20917">Predecessor paper</a> on arXiv.</span></li>
-          <li><time datetime="2026-03-23">2026-03-23</time><span>TALUS, arXiv v1.</span></li>
-          <li><time datetime="2026-07">2026-07</time><span>Key-recovery attacks on v1–v2 published by G. Niot (ePrint 2026/1386).</span></li>
-          <li><time datetime="2026-07-08">2026-07-08</time><span>NIST MPTC preview talk.</span></li>
-          <li><time datetime="2026-07-23">2026-07-23</time><span>arXiv v4: redesigned construction with two online rounds.</span></li>
-          <li><time datetime="2026-08-09">2026-08-09</time><span>arXiv v5: fixes nonce reuse reported by S. Jo.</span></li>
-        </ol>
-    </div>
-  </section>
+<section id="software">
+  <h2>Software</h2>
+  <p>A Rust implementation for ML-DSA-44, -65 and -87 is on <a href="https://github.com/codebat-research/talus">GitHub</a> under the Apache-2.0 licence. It covers dealer-free key generation, the offline preprocessing, the two online rounds and a networked end-to-end harness, and it checks its single-signer building blocks against the NIST ACVP test vectors. With a recent Rust toolchain, one command runs a complete 3-of-5 signature in a single process:</p>
+<pre>git clone https://github.com/codebat-research/talus
+cd talus
+cargo run --release --example quickstart</pre>
+</section>
 
-  <section class="section g2m" id="team" aria-labelledby="team-h">
-    <div class="wrap grid grid--top">
-        <div class="span-5">
-          <h2 id="team-h">Team and resources</h2>
-          <ul class="people">
-            <li><b>Leo Kao</b><span><a href="https://codebat.ai/" class="co-link">Codebat</a></span></li>
-            <li><b>Raymond Chang</b><span><a href="https://codebat.ai/" class="co-link">Codebat</a></span></li>
-          </ul>
-          <div class="res tcard" id="resources">
-            <a class="ic-row" href="https://arxiv.org/abs/2603.22109">
-              <span class="ic-tile ic-tile--40"><img class="ic ic-40 ic-tall" src="assets/icons/arxiv.svg" alt="" width="31" height="40" loading="lazy"></span>
-              <span class="ic-row__main"><span class="ic-row__title">Paper on arXiv</span><span class="ic-row__meta">arXiv:2603.22109</span></span>
-            </a>
-            <a class="ic-row" href="docs/talus-nist-preview-slides-2026-09-11.pdf">
-              <span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/pdf2.svg" alt="" width="40" height="40" loading="lazy"></span>
-              <span class="ic-row__main"><span class="ic-row__title">NIST preview slides</span><span class="ic-row__meta">PDF</span></span>
-            </a>
-            <a class="ic-row" href="docs/talus-preview-writeup-0.22.pdf">
-              <span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/pdf2.svg" alt="" width="40" height="40" loading="lazy"></span>
-              <span class="ic-row__main"><span class="ic-row__title">Preview write-up v0.22</span><span class="ic-row__meta">PDF</span></span>
-            </a>
-            <a class="ic-row" href="https://github.com/codebat-research/talus">
-              <span class="ic-tile ic-tile--40"><img class="ic ic-40 ic-ink" src="assets/icons/rust.svg" alt="" width="40" height="40" loading="lazy"></span>
-              <span class="ic-row__main"><span class="ic-row__title">Code</span><span class="ic-row__meta">Rust research prototype, Apache-2.0</span></span>
-            </a>
-          </div>
-        </div>
-        <div class="span-6 start-7">
-          <a class="tcard tcard--img slides-cover" href="docs/talus-nist-preview-slides-2026-09-11.pdf">
-            <img class="frame__img" src="img/slides-cover.jpg" alt="Title slide of the TALUS NIST preview talk: Threshold ML-DSA via Boundary Clearance, Leo Kao, Codebat, joint work with Raymond Chang" width="1200" height="675" loading="lazy" data-source="client" data-subject="the client's own NIST preview slides">
-          </a>
-        </div>
-    </div>
-  </section>
+<section id="updates">
+  <h2>Updates</h2>
+  <ul class="updates">
+    <li><time datetime="2026-12">Dec 2026</time><span>Source code released on <a href="https://github.com/codebat-research/talus">GitHub</a>.</span></li>
+    <li><time datetime="2026-08-09">Aug 9, 2026</time><span><a href="https://arxiv.org/abs/2603.22109v5">arXiv v5</a>: preprocessed entries bound to one signing group, closing a nonce-reuse attack reported by Sunghyeon Jo.</span></li>
+    <li><time datetime="2026-07-23">Jul 23, 2026</time><span><a href="https://arxiv.org/abs/2603.22109v4">arXiv v4</a>: redesigned construction with two online rounds.</span></li>
+    <li><time datetime="2026-07-08">Jul 8, 2026</time><span>Preview talk in the NIST threshold cryptography series.</span></li>
+    <li><time datetime="2026-07">Jul 2026</time><span>Guilhem Niot publishes key-recovery attacks on the first design (<a href="https://eprint.iacr.org/2026/1386">ePrint 2026/1386</a>).</span></li>
+    <li><time datetime="2026-03-23">Mar 23, 2026</time><span>First version of TALUS on <a href="https://arxiv.org/abs/2603.22109v1">arXiv</a>.</span></li>
+    <li><time datetime="2026-01-28">Jan 28, 2026</time><span>Predecessor paper on <a href="https://arxiv.org/abs/2601.20917">arXiv</a>.</span></li>
+    <li><time datetime="2025">2025</time><span>Research begins.</span></li>
+  </ul>
+</section>
+
+<section id="team">
+  <h2>Team</h2>
+  <p>TALUS is developed by Leo Kao and Raymond Chang at <a href="https://codebat.ai/">Codebat Technologies</a>. We thank Guilhem Niot and Sunghyeon Jo for their analyses of earlier versions.</p>
+  <p>Contact: <a href="mailto:talus@codebat.ai">talus@codebat.ai</a>. Please report security issues privately to this address.</p>
+</section>
 </main>
 
-<footer class="footer closing footer--dark ground-inverse" id="contact" aria-label="Footer">
-  <div class="wrap">
-    <div class="closing__cta close--word">
-      <p class="close__word" aria-hidden="true"><img src="assets/talus-logo-dark.svg" alt="" style="display:block;width:min(100%,640px);height:auto"></p>
-    </div>
-    <div class="closing__links">
-      <div class="grid">
-        <div class="span-4 stack-4">
-          <p class="footer__lede">Threshold ML-DSA, a research project by <a href="https://codebat.ai/" class="co-link">Codebat Technologies</a>.</p>
-        </div>
-        <div class="span-2 start-9 footer__col"><h3>Project</h3><ul><li><a href="#summary">Summary</a></li><li><a href="#history">History</a></li><li><a href="#team">Team</a></li></ul></div>
-        <div class="span-2 footer__col"><h3>Resources</h3><ul><li><a href="#resources">Slides and code</a></li><li><a href="mailto:talus@codebat.ai">Email the authors</a></li></ul></div>
-      </div>
-      <div class="footer__legal">
-        <span>&copy; 2026 <a href="https://codebat.ai/" class="co-link">Codebat Technologies Inc.</a> All Rights Reserved.</span>
-      </div>
-    </div>
-  </div>
+<footer>
+  <span>&copy; 2026 <a href="https://codebat.ai/">Codebat Technologies Inc.</a> All Rights Reserved.</span>
+  <span><a href="https://github.com/codebat-research/talus">GitHub</a> · <a href="https://arxiv.org/abs/2603.22109">arXiv</a></span>
 </footer>
 
-<script type="module" src="assets/system.js"></script>
-<script type="module" src="assets/motion/motion.js"></script>
-<script type="module" src="assets/layout/layout.js"></script>
-<script type="module" src="assets/diagrams/mount.js"></script>
+</div>
 </body>
 </html>
