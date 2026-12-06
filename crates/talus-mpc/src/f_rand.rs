@@ -1,7 +1,8 @@
 //! `F_Rand[S_eta]` — Quorus Protocol 10: dealer-free secret-shared
 //! rejection sampling of a coefficient uniform on `[-eta, eta]`.
 //!
-//! Assembles the MPC-foundation bricks with no simplification:
+//! Assembles the MPC-foundation bricks in one process (semi-honest: GRR multiplication inside
+//! the daBits; the accept flag is opened from the first `T` shares without a check):
 //!   * [`edabit`] builds an `l`-bit edaBit from `l` daBits: the arithmetic
 //!     `[[r]]_q = sum_i 2^i [[r_i]]_q` plus the per-bit boolean sharings
 //!     `[[r_i]]_2`;

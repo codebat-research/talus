@@ -3,9 +3,10 @@
 //! `B = sum_h ([r_{0,h}] + [rho_h])` is the ONE value the offline preprocess opens.
 //! Both summands are degree-`(T-1)` Shamir sharings (the decompose step deals `[r_{0,h}]`, the mask step
 //! deals the full-stripe `[rho_h]`), so `[B]` is their linear combination, opened
-//! by `F_Open` with detect-and-blame (`dkg::open_coeffs_checked`): reconstruct from
+//! by `F_Open` with a consistency check (`dkg::open_coeffs_checked`): reconstruct from
 //! `T` shares, then verify every remaining committee share lies on the same
-//! degree-`(T-1)` polynomial. A corrupt share is detected and its dealer blamed;
+//! degree-`(T-1)` polynomial. A corrupt share is detected and the opening aborts (the reported
+//! id is a diagnostic, not an attribution);
 //! honest majority guarantees `>= T` good shares.
 //!
 //! ## Security boundary — carry-privacy

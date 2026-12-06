@@ -8,10 +8,11 @@
 //!      secret-shared rejection sampling, coefficients uniform on `[-eta, eta]` — [`crate::f_rand`]);
 //!   3. `[[t]] = A[[s1]] + [[s2]]`, computed LOCALLY (public-matrix linear map,
 //!      degree-`(T-1)` in and out);
-//!   4. `t <- F_Open([[t]])` with honest-majority detect-and-blame
+//!   4. `t <- F_Open([[t]])` with an honest-majority consistency check (abort on failure, no attribution)
 //!      ([`crate::dkg::open_coeffs_checked`]);
 //!   5. `pk = (rho, t1)`.
-//! The MPC gates are semi-honest secure. This module
+//! [`dealer_free_keygen`] computes every party's part in one process; its gates are semi-honest. Only
+//! the opening of `t` is consistency-checked. This module
 //! makes no security claim of its own; the README ("Limits") lists the assumptions and the
 //! model (honest majority, static corruption, abort without identification) under
 //! which the scheme is analysed. Shortness of `s1,s2` is enforced by the rejection sampling itself, so
@@ -154,7 +155,7 @@ pub fn dealer_free_keygen<P: MlDsaLevel>(
         })
         .collect();
 
-    // ── (4) F_Open([[t]]) with honest-majority detect-and-blame. ──
+    // ── (4) F_Open([[t]]) with an honest-majority consistency check (abort, no attribution). ──
     let t_raw = open_coeffs_checked(&t_party_shares, threshold).expect("F_Open(t) detect-and-blame");
     let mut t = P::s2_zero();
     for i in 0..P::K {

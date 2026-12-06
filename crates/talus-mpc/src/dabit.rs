@@ -10,10 +10,8 @@
 //! party shares the same sampled bit in both forms, the two outputs encode the
 //! same value by construction.
 //!
-//! Malicious hardening (tracked, next brick): the paper's `F_edabits` wraps this
-//! in a cut-and-choose that sacrifices a random subset to catch a corrupt party
-//! that shares inconsistent forms, with soundness `2^{-kappa}`. That batch check
-//! is a wrapper around the real daBits produced here.
+//! The library does not implement the cut-and-choose check of `F_edabits`; these daBits are
+//! semi-honest. The networked harness has its own checked daBit generator.
 
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha20Rng;

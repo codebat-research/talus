@@ -1,6 +1,6 @@
 //! Authenticated Beaver AND over `GF(2^8)` boolean shares, the gate the CEF carry-save tree is built from. This is the ONE place the
-//! paper mandates gate-level authentication: the AND runs on a Beaver triple derived
-//! from pairwise seeds, and both mask-openings use detect-and-blame `F_Open`.
+//! paper mandates gate-level authentication: the AND runs on a Beaver triple, and both
+//! mask-openings use a consistency check (abort) `F_Open`.
 //!
 //! ## The gate
 //! A Beaver triple `([a],[b],[c=a∧b])` (degree-`(T-1)` boolean sharings) lets two
@@ -10,18 +10,13 @@
 //! which is linear in the shares once `d, e` are public. No further multiplication.
 //!
 //! ## Authentication (error-detecting)
-//! `d` and `e` are opened with [`bopen_checked`]: reconstruct from `T` shares, then
-//! verify every remaining committee share lies on the same degree-`(T-1)` polynomial
-//! (honest-majority detect-and-blame). A corrupt party that sends a wrong opening
-//! share is detected and blamed — the "authenticated" property the CEF needs so a
-//! malicious minority cannot inject an undetected carry error.
-//!
-//! ## Triple source
-//! The triple is derived from pairwise seeds (PRSS / DN07-style) in the distributed
-//! protocol; that non-interactive generator delivers a correct, private, uniform
-//! triple. [`gen_and_triple`] produces exactly such a triple (correct `c=a∧b`,
-//! uniform `a,b`) — the only CEF-relevant properties. The seed-expansion is an
-//! additive refinement that does not change them.
+//! `d` and `e` are opened with [`bopen_checked`]: a wrong opening share from a minority makes
+//! the consistency check fail and the gate aborts. The reported party id is a diagnostic, not
+//! an attribution. This catches tampered openings only, plus non-bit inputs (the typed opening
+//! rejects them). It does not catch wrong bit-valued input sharings, wrong output shares that
+//! are never opened with a check, or an incorrect triple. In this single-process reference the
+//! triple is dealt in-process by [`gen_and_triple`] (a trusted-dealer stand-in). The networked
+//! harness generates and verifies triples between the parties instead.
 
 use rand_chacha::ChaCha20Rng;
 use talus_core::error::{Result, TalusError};
@@ -36,8 +31,8 @@ pub struct BeaverAndTriple {
     pub c: Vec<BitShare>,
 }
 
-/// Generate one Beaver AND triple (models pairwise-seed PRSS: correct, private,
-/// uniform). `a, b` uniform bits, `c = a∧b`, each dealt degree-`(T-1)`.
+/// Generate one Beaver AND triple by an in-process dealer (a trusted-dealer stand-in).
+/// `a, b` uniform bits, `c = a∧b`, each dealt degree-`(T-1)`.
 pub fn gen_and_triple(
     threshold: usize,
     n: usize,
@@ -67,10 +62,10 @@ fn bit_share_on_poly(base: &[BitShare], candidate: u8, s: &BitShare) -> bool {
     boolean::bopen(&probe) == candidate
 }
 
-/// `F_Open` a boolean-shared bit with degree-`(T-1)` detect-and-blame (honest majority). Fast-
-/// paths the all-honest case; on a detected fault it runs **majority reconstruction** (the bit
-/// agreed by the most `threshold`-subsets is the true one) and blames the shares off that
-/// polynomial — so a corrupt share among the first `threshold` no longer frames an honest
+/// `F_Open` a boolean-shared bit with a degree-`(T-1)` consistency check (abort) (honest
+/// majority). Fast-paths the all-honest case; on a detected fault it runs **majority
+/// reconstruction** (the bit agreed by the most `threshold`-subsets is the true one) and reports
+/// a share off that polynomial as a diagnostic id (not an attribution) — so a corrupt share among the first `threshold` no longer frames an honest
 /// party. Same unique-decoding bound (`n >= threshold + 2t`) and abort-on-detection guarantee
 /// as `dkg::open_coeffs_checked`. Requires `shares.len() >= threshold`.
 pub fn bopen_checked(shares: &[BitShare], threshold: usize) -> Result<u8> {
@@ -180,7 +175,7 @@ pub(crate) fn xor_public_bit(shares: &[BitShare], p: u8) -> Vec<BitShare> {
 }
 
 /// Authenticated Beaver AND: `[x∧y]` from `[x]`, `[y]`, and one fresh triple.
-/// Opens `d=x⊕a`, `e=y⊕b` with detect-and-blame, then returns the linear
+/// Opens `d=x⊕a`, `e=y⊕b` with a consistency check (abort), then returns the linear
 /// combination `[c] ⊕ e·[a] ⊕ d·[b] ⊕ d·e`. Consumes the triple.
 pub fn authenticated_and(
     x: &[BitShare],
@@ -203,7 +198,7 @@ pub fn authenticated_and(
     check_points_exact(&triple.c, &expected, "authenticated_and: triple.c points mismatch")?;
     crate::commstats::add_auth_and();
     crate::commstats::add_bit_opens(2);
-    // d = x ⊕ a, e = y ⊕ b, opened with detect-and-blame (only these 1-bit values
+    // d = x ⊕ a, e = y ⊕ b, opened with a consistency check (abort) (only these 1-bit values
     // leave the gate; a,b uniform ⇒ d,e reveal nothing about x,y). TYPED opening: the
     // reconstructed value must be a bit; with a bit-valued triple, a non-bit secret input
     // always opens to a non-bit value (x ∉ {0,1}, a ∈ {0,1} ⇒ x ⊕ a ∉ {0,1}), so this rule

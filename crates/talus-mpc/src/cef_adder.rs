@@ -9,10 +9,10 @@
 //! the value nor the security (which is what this reference certifies). The resolved
 //! sum `[Σ_h ρ_h]_2` is exactly the `(S,C)` output's value `S+C`.
 //!
-//! Every carry bit is produced by an authenticated Beaver AND, so a corrupt
-//! minority cannot inject an undetected carry error: any wrong opening share is
-//! caught by `bopen_checked` and its party blamed. The operand bits and all
-//! intermediate carries stay boolean-shared and are never opened.
+//! Every carry bit comes from a Beaver AND with consistency-checked openings (a wrong opening
+//! share aborts; no attribution). Wrong inputs and wrong unopened output shares are not
+//! detected here. The operand bits and all intermediate carries stay boolean-shared and are
+//! never opened.
 
 use rand_chacha::ChaCha20Rng;
 use talus_core::error::Result;

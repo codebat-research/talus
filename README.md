@@ -23,11 +23,14 @@ minutes; later runs start in seconds.
 cargo run --release --example quickstart
 ```
 
-This runs everything in one process with simulated parties (no network, no fixture):
-dealer-free key generation for a 3-of-5 committee at ML-DSA-65, preprocessing attempts until
-one passes the clearance check, the two online rounds for a fixed message, and verification
-with the crate's FIPS 204 verifier. Other settings: `-- --t 2 --n 3 --level 44` (levels 44, 65,
-87; `n >= 2t-1`). Output of one run (3 cores; set `RAYON_NUM_THREADS` to limit cores):
+This runs everything in one process with simulated parties (no network, no fixture): the
+dealer-free key-generation protocol for a 3-of-5 committee at ML-DSA-65 (this process computes
+every party's part), preprocessing attempts until one passes the clearance check, the two
+online rounds for a fixed message, and verification with the crate's FIPS 204 verifier.
+Round 1 checks the commitment to the `w1` that preprocessing stored, and all echo digests are
+computed in this process, so here that check cannot fail. Other settings:
+`-- --t 2 --n 3 --level 44` (levels 44, 65, 87; `n >= 2t-1`). Output of one run (3 cores;
+set `RAYON_NUM_THREADS` to limit cores):
 
 ```text
 TALUS quick start (one process, simulated parties, no network)
@@ -51,10 +54,10 @@ TALUS quick start (one process, simulated parties, no network)
 ```
 
 Times are wall time of this single-process simulation, not networked latency. To save time,
-the simulation checks each candidate directly and runs the full multi-party preprocessing only
-for the one that passes, so failed attempts look instant. In a real deployment every candidate
-goes through the full offline computation. The networked harness is described
-[below](#running-the-end-to-end-harness).
+the simulation decides each candidate in plaintext first and runs the simulated multi-party
+preprocessing only for the one that passes, so failed attempts look instant. In a real
+deployment every candidate goes through the full offline computation. The networked harness
+is described [below](#running-the-end-to-end-harness).
 
 The workspace defines short aliases in `.cargo/config.toml`: `cargo quickstart` (the command
 above; options go straight after it), `cargo test-fast` and `cargo e2e` (see below).
@@ -91,18 +94,42 @@ These limits apply to this code and to the current analysis.
 - **Abort without identification.** A misbehaving party can make a run abort, and the protocol
   does not identify who caused it. The `blame` module in `talus-mpc` is engineering code
   outside the paper's claims.
+- **What the code runs.** `talus-core` and `talus-mpc` simulate all parties in one process.
+  Several steps there are semi-honest or shortcut: Beaver triples are dealt in-process,
+  multiplications in daBit and key generation are not checked, `w1` is reconstructed in the
+  clear and re-shared, and failing candidates are rejected by a plaintext pre-check. Checks
+  against misbehaving parties run between separate processes only in the networked harness
+  (nonce range check, checked openings, verified triples and daBits, commitment echo, durable
+  ledger), and no proof covers them.
+- **Not maliciously secure as implemented.** Several MPC gates are only semi-honest secure, and
+  the code does not deliver full malicious security or identifiable abort. The implemented
+  checks detect: an opening share off the sharing polynomial (checked openings abort), a nonce
+  coefficient outside its range (harness), errors in the generated triples and daBits
+  (harness), an equivocated or altered `w1` row reveal (harness), coordinator equivocation on
+  the echoed values, nonce reuse (ledger), and any bad partial response, which makes the
+  mandatory final verification fail. None of these identifies the party at fault.
 
 ## Test-only parts
 
-The end-to-end harness signs with a **fixed test key**: `dealer_free_keygen` run with a fixed
-public seed in every process. Anyone can derive that secret key from this source, so every
-signature the harness produces is under a publicly derivable key. That is acceptable for a
-benchmark and for nothing else.
+In the networked harness the network traffic and each party's computation are real: every
+party is a separate process on an mTLS mesh. However, the harness signs with a **fixed test
+key**: `dealer_free_keygen` run with a fixed public seed in every process. Anyone can derive
+that secret key from this source, so every signature the harness produces is under a publicly
+derivable key. Every process computes all five key shares itself; the harness does not run key
+generation between the parties, and it therefore does not demonstrate key-share isolation.
+That is acceptable for a benchmark and for nothing else.
 
-In the harness, daBits and Beaver triples come from a labelled **test source** (party 1 deals
-the daBits). The privacy and malicious security of that correlated-randomness generation are
-not tested. Production distributed key generation, a corrupt coalition, and deployment-grade
-setup, storage and networking are not covered either.
+The library and the quick start compute all parties in one process. The quick start decides
+failing candidates in plaintext, and its Round-1 consistency check cannot fail there.
+
+In the harness, Beaver triples and daBits are generated by the five parties over the mesh
+before each attempt, not by a dealer. Triples come from double sharings with a public-coin
+product check. daBits come from three supplier parties, with audit, bucket and aggregate
+checks, and are combined by XOR. This generator is not part of the paper's analysis, and its
+privacy and malicious security are not tested. The non-default test variants
+(`--mask-mode five`, `--ncheck masked` or `dp`) still use a party-1 daBit dealer and seeded
+triple pools; `--profile os-model` refuses them. Production distributed key generation, a
+corrupt coalition, and deployment-grade setup, storage and networking are not covered either.
 
 The demo binaries can derive party identity keys from public data (`--test-identities`), and
 `gen_certs` / `gen_bound_fixture_v441` create a throw-away TLS PKI. None of these is a
@@ -112,8 +139,8 @@ deployment trust model.
 
 | Crate | Contents |
 |---|---|
-| `talus-core` | Ring arithmetic, ML-DSA building blocks, BCC, CEF (carry elimination), Shamir sharing, nonce DKG |
-| `talus-mpc` | The MPC protocol: dealer-free key generation, preprocessing, conversion and clearance on shares, two-round signing, nonce ledger |
+| `talus-core` | Ring arithmetic, ML-DSA building blocks, the BCC predicate, a plaintext CEF reference used by tests, Shamir sharing |
+| `talus-mpc` | The MPC protocol as a single-process reference (all parties simulated in one process): dealer-free key generation, preprocessing, conversion and clearance on shares, two-round signing, nonce ledger |
 | `talus-bench` | Networked mTLS mesh, networked MPC gadgets, the end-to-end harness, and a coordinator/signer demo |
 
 `acvp-vectors/` holds ML-DSA test vectors from the NIST ACVP-Server (JSON, public domain), used
@@ -122,6 +149,11 @@ See [acvp-vectors/README.md](acvp-vectors/README.md) for the source and the coun
 fails if the vectors are missing. The vectors ship with the repository, so anyone can run this
 check offline with `cargo test --release -p talus-core --test acvp`; it is also part of
 `cargo test-fast`.
+
+The vectors cover the primitives through the internal interface (`verify_internal`,
+`verify_with_mu`, key and signature decoding). The empty-context wrapper `verify` that the
+demos and the harness call is not covered by them. All tests in this repository verify with
+this crate's own verifier.
 
 ## Build and test
 
@@ -216,7 +248,10 @@ independent verifier) are not in this repository.
 ### Coordinator/signer demo
 
 `setup`, `distributed_setup`, `distributed_coordinator` and `distributed_signer` are an older
-demo of the library API over mTLS (a coordinator and signers as separate processes). They are
+demo of the library API over mTLS (a coordinator and signers as separate processes). `setup`
+runs key generation and preprocessing for all parties in one process and writes each party's
+state to disk, so the demo starts from a trusted setup. `distributed_setup` takes its Beaver
+triples from a pool dealt with a public seed. They are
 exercised by the `talus-bench` integration tests. They are not the end-to-end harness above.
 
 ## Benchmarks
@@ -249,7 +284,8 @@ cargo bench -p talus-bench --bench mpc_bench -- mpc_preprocess_65/T/3
 
 **Networked.** `scripts/e2e_localhost.sh` prints party 1's `prep_ms` and `prep_bytes` fields
 for one localhost run of the five-party ML-DSA-65 harness. The full result lines, including
-`gen_ms` / `gen_bytes` for the test source of correlated randomness, are in the party logs.
+`gen_ms` / `gen_bytes` for the multi-party generation of triples and daBits, are in the party
+logs.
 
 **Clearance pass rate.** `python scripts/bcc_rate.py` prints the BCC pass rate per level in the
 uniform-w model (closed form `(1 - 2*beta/alpha)^(k*256)`: 0.4321, 0.3166 and 0.3912 for

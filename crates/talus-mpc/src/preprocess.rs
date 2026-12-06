@@ -1,8 +1,10 @@
 //! TALUS-MPC offline preprocessing, the distributed pipeline — a straight
-//! composition of the following steps. There is no PoC
-//! structural shortcut here: every nonce is carried through the real on-shares
-//! machinery, so the reconstructed `w1` is `HighBits(A·y)` byte-for-byte (proven by
-//! [`preprocess_one`]'s comparison test) rather than assumed.
+//! composition of the following steps. All parties are simulated in one process. A
+//! passing nonce is carried through the on-shares pipeline and its `w1` equals
+//! `HighBits(A·y)` byte-for-byte (checked by [`preprocess_one`]'s comparison test).
+//! Three reference shortcuts remain: a plaintext clearance pre-check for failing
+//! candidates, the reconstruction of `w1` from the first `T` output shares, and the
+//! re-sharing of that `w1` by one process.
 //!
 //! Per nonce, over a committee `C` (`|C| = coord.num_parties ≥ 2T-1`) bound to the
 //! signing quorum `S` (`signing_set`, `|S| = T`):

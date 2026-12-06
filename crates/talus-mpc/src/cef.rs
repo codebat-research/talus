@@ -19,9 +19,11 @@
 //! ## Security boundary
 //! Every intermediate (`S_ρ, S_r, S_H, W, k, κ^ρ, x, b, δ, w_1`) stays boolean-shared
 //! and is never opened; the only public input is `B` (a one-time-padded aggregate,
-//! see `open_b`). Every non-linear step is an authenticated Beaver AND, so a
-//! corrupt minority cannot inject an undetected carry error. `[w_1]` is the only
-//! output and is consumed on shares by Round-1 (`com`).
+//! see `open_b`). Every non-linear step is a Beaver AND with consistency-checked
+//! openings. That is not a guarantee against a corrupt minority: the triples are dealt
+//! in-process, and dealt input bits are checked only for being bits, not for matching
+//! the decomposition. `preprocess_one_with_nonce` reconstructs `[w_1]` from the first
+//! `T` shares and re-shares it from one process, a documented deviation of this reference.
 //!
 //! The reference-formula subtractions `B−k` and `S_r−k` are SIGNED and CAN be negative on an
 //! all-near-zero aggregate (`S_r = Σ r_{0,h}`, or `B`, below `k = ⌊Σŵ_h/q⌋ < |C|` when every

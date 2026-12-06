@@ -16,7 +16,10 @@ We will acknowledge the report and discuss a fix and disclosure timeline with yo
 ## In scope
 
 - Attacks on the protocol as implemented in `talus-core` and `talus-mpc` (forgery, key or
-  share recovery, nonce reuse), within the model stated in the paper.
+  share recovery, nonce reuse), within the model stated in the paper. `talus-core` and
+  `talus-mpc` simulate all parties in one process and are partly semi-honest (README,
+  "Limits"). The checks against misbehaving parties are in the networked harness in
+  `talus-bench`.
 - Deviations between this code and the paper's construction.
 - Mistakes in the ML-DSA building blocks (FIPS 204 encodings, sampling, verification).
 

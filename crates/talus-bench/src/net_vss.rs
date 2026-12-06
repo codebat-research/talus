@@ -1,4 +1,5 @@
-//! Networked VSS + `F_Open` over the [`crate::net_mesh`] mesh.
+//! Networked VSS + `F_Open` over the [`crate::net_mesh`] mesh. "VSS" here means plain
+//! Shamir dealing with no dealer commitment; consistency is only checked at checked openings.
 //!
 //! The single-process reference deals and opens Shamir sharings in one function
 //! call ([`talus_mpc::share_coeffs`] / [`talus_mpc::open_coeffs_checked`]). The

@@ -4,6 +4,10 @@
 //! dealer-free distributed key generation (Quorus GEN; no Feldman VSS) and the
 //! CEF for distributed w1 computation.
 //! Parameterized by `MlDsaLevel` to support ML-DSA-44/65/87.
+//!
+//! This crate is a single-process reference: every function computes all parties' shares in
+//! one process. The networked runs are in `talus-bench`. "VSS" in this crate means plain
+//! Shamir dealing; consistency is only checked at checked openings.
 #![forbid(unsafe_code)]
 
 pub mod keygen;
