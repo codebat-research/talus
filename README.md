@@ -15,6 +15,10 @@ standard.
 
 ## Quick start
 
+To build and run TALUS you need a recent stable Rust toolchain, which you can install with
+[rustup](https://rustup.rs). The first build compiles the whole workspace and takes a few
+minutes; later runs start in seconds.
+
 ```sh
 cargo run --release --example quickstart
 ```
@@ -46,9 +50,10 @@ TALUS quick start (one process, simulated parties, no network)
              total wall time: 12.7 s
 ```
 
-Times are wall time of this single-process simulation, not networked latency. Failed attempts
-look instant because the simulation rejects them with a plaintext shortcut; in a deployment
-each attempt costs the full offline MPC. The networked harness is described
+Times are wall time of this single-process simulation, not networked latency. To save time,
+the simulation checks each candidate directly and runs the full multi-party preprocessing only
+for the one that passes, so failed attempts look instant. In a real deployment every candidate
+goes through the full offline computation. The networked harness is described
 [below](#running-the-end-to-end-harness).
 
 The workspace defines short aliases in `.cargo/config.toml`: `cargo quickstart` (the command
@@ -114,7 +119,9 @@ deployment trust model.
 `acvp-vectors/` holds ML-DSA test vectors from the NIST ACVP-Server (JSON, public domain), used
 by `crates/talus-core/tests/acvp.rs` to check the single-signer building blocks byte for byte.
 See [acvp-vectors/README.md](acvp-vectors/README.md) for the source and the counts. The test
-fails if the vectors are missing.
+fails if the vectors are missing. The vectors ship with the repository, so anyone can run this
+check offline with `cargo test --release -p talus-core --test acvp`; it is also part of
+`cargo test-fast`.
 
 ## Build and test
 
