@@ -13,6 +13,44 @@ standard.
 > **Research prototype.** This code has not been independently audited and is not for
 > production use. Do not use it to protect real keys or real data.
 
+## Quick start
+
+```sh
+cargo run --release --example quickstart
+```
+
+This runs everything in one process with simulated parties (no network, no fixture):
+dealer-free key generation for a 3-of-5 committee at ML-DSA-65, preprocessing attempts until
+one passes the clearance check, the two online rounds for a fixed message, and verification
+with the crate's FIPS 204 verifier. Other settings: `-- --t 2 --n 3 --level 44` (levels 44, 65,
+87; `n >= 2t-1`). Output of one run (3 cores; set `RAYON_NUM_THREADS` to limit cores):
+
+```text
+TALUS quick start (one process, simulated parties, no network)
+  parameters : ML-DSA-65, threshold T = 3, committee n = 5
+  rng        : ChaCha20 seeded from OS entropy
+  message    : "hello TALUS"
+[keygen]     dealer-free DKG done; public key 1952 bytes (0.4 s)
+             signing quorum S = [1, 2, 3]
+[preprocess] attempt 1: failed clearance, discarded (0.0 s)
+[preprocess] attempt 2: failed clearance, discarded (0.0 s)
+[preprocess] attempt 3: failed clearance, discarded (0.0 s)
+[preprocess] attempt 4: passed clearance (12.3 s)
+[online]     round 1 done: w1 opened and checked, echo digests agree
+[online]     round 2 done: 3 partial responses aggregated (0.0 s)
+             preprocessing wall time for this entry: 12.3 s
+[result]     signature 3309 bytes (FIPS 204 encoding)
+             verify: accepted
+             tampered message: rejected
+             preprocessing attempts: 4 raw, 0 online rejection(s)
+             total wall time: 12.7 s
+```
+
+Times are wall time of this single-process simulation, not networked latency. Failed attempts
+look instant because the simulation rejects them with a plaintext shortcut; in a deployment
+each attempt costs the full offline MPC. The networked harness is described
+[below](#running-the-end-to-end-harness).
+
 ## What TALUS is
 
 Threshold signatures let several parties sign together, so that no single machine holds the
