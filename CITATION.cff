@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper below."
+title: "TALUS: Threshold ML-DSA via Boundary Clearance"
+type: software
+version: 0.1.0
+license: Apache-2.0
+repository-code: "https://github.com/codebat-research/talus"
+url: "https://talus-pqc.org"
+authors:
+  - family-names: Kao
+    given-names: Leo
+  - family-names: Chang
+    given-names: Raymond
+identifiers:
+  - type: other
+    value: "arXiv:2603.22109"
+    description: "arXiv preprint"
+preferred-citation:
+  type: article
+  title: "TALUS: Threshold ML-DSA via Boundary Clearance"
+  authors:
+    - family-names: Kao
+      given-names: Leo
+    - family-names: Chang
+      given-names: Raymond
+  year: 2026
+  url: "https://arxiv.org/abs/2603.22109"
+  identifiers:
+    - type: other
+      value: "arXiv:2603.22109"
+      description: "arXiv preprint"
