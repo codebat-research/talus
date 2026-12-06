@@ -51,6 +51,9 @@ look instant because the simulation rejects them with a plaintext shortcut; in a
 each attempt costs the full offline MPC. The networked harness is described
 [below](#running-the-end-to-end-harness).
 
+The workspace defines short aliases in `.cargo/config.toml`: `cargo quickstart` (the command
+above; options go straight after it), `cargo test-fast` and `cargo e2e` (see below).
+
 ## What TALUS is
 
 Threshold signatures let several parties sign together, so that no single machine holds the
@@ -122,6 +125,13 @@ cargo build --release
 cargo test --workspace --release
 ```
 
+There are two test tiers:
+
+| Tier | Command | Scope | Time here (3 cores) |
+|---|---|---|---|
+| Fast | `cargo test-fast` (= `cargo test --release -p talus-core -p talus-mpc`) | 205 tests: ML-DSA building blocks, ACVP vectors, MPC protocol | about 40 s after the build |
+| Full | `cargo test --workspace --release` | adds the `talus-bench` networked tests (localhost mTLS mesh, demo binaries) | about 9 min including the build |
+
 Notes:
 
 - Run the tests in **release mode**. Several `talus-bench` integration tests start a localhost
@@ -140,8 +150,19 @@ The harness lives in two binaries in `crates/talus-bench/src/bin/`:
 The version-like file names and output labels (`V535 PARTY`, `V536-EXPORT`) are kept for
 compatibility with existing result-parsing scripts.
 
-Each party is a separate process. A localhost run with five parties (POSIX shell; on Windows
-use Git Bash):
+Each party is a separate process. The script `scripts/e2e_localhost.sh` (POSIX shell; on Windows
+use Git Bash) does a complete localhost run: it builds the binaries, creates a throw-away
+fixture in a temporary directory, starts the five parties, and repeats with `--attempt 1, 2, ...`
+until party 1 reports a verified signature (at most `MAX_ATTEMPTS`, default 10). It prints each
+party's outcome and party 1's `prep_ms` / `prep_bytes`, and exits nonzero on failure.
+
+```sh
+scripts/e2e_localhost.sh
+```
+
+`cargo e2e <switches>` runs one party (`e2e_v651_tags`) with the switches given.
+
+What the script does, by hand:
 
 ```sh
 cargo build --release
@@ -190,6 +211,45 @@ independent verifier) are not in this repository.
 `setup`, `distributed_setup`, `distributed_coordinator` and `distributed_signer` are an older
 demo of the library API over mTLS (a coordinator and signers as separate processes). They are
 exercised by the `talus-bench` integration tests. They are not the end-to-end harness above.
+
+## Benchmarks
+
+The paper's measurements come from the networked harness above plus orchestration scripts that
+are not in this repository. The commands below measure this repository's code on your machine;
+their numbers are wall times of the reference implementation, not the paper's figures.
+
+**Single process, one command.** The quick start example takes the committee shape, the level
+and an iteration count, and prints mean wall times over the signatures:
+
+```sh
+cargo quickstart --t 3 --n 5 --level 65 --iter 10
+```
+
+It reports raw preprocessing attempts per signature, preprocessing time per signature, the
+passing attempt alone, and the in-process online rounds. All parties run in one process, so
+these are simulation costs, not networked latencies (see the note under Quick start about
+rejected attempts).
+
+**Criterion.** `crates/talus-bench/benches/mpc_bench.rs` benchmarks the same two steps for
+T = 2, 3, 5, 10, 20 with a committee of n = 2T-1 at each level. Select one cell with a filter,
+since every preprocessing iteration takes seconds (the second command below ran for about
+2.5 minutes here on 3 cores):
+
+```sh
+cargo bench -p talus-bench --bench mpc_bench -- mpc_online_sign_65/T/3
+cargo bench -p talus-bench --bench mpc_bench -- mpc_preprocess_65/T/3
+```
+
+**Networked.** `scripts/e2e_localhost.sh` prints party 1's `prep_ms` and `prep_bytes` fields
+for one localhost run of the five-party ML-DSA-65 harness. The full result lines, including
+`gen_ms` / `gen_bytes` for the test source of correlated randomness, are in the party logs.
+
+**Clearance pass rate.** `python scripts/bcc_rate.py` prints the BCC pass rate per level in the
+uniform-w model (closed form `(1 - 2*beta/alpha)^(k*256)`: 0.4321, 0.3166 and 0.3912 for
+ML-DSA-44, -65 and -87, plus the exact value under FIPS 204 `Decompose`). With
+`--mc TRIALS --seed S` it adds a Monte Carlo check and exits nonzero if they disagree. These
+are model rates, not measured protocol acceptance rates. The Rust counterpart is the test
+`cargo test --release -p talus-core test_bcc_rate_statistical`.
 
 ## Security
 

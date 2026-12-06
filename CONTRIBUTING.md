@@ -8,7 +8,9 @@ vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in a p
 ```bash
 git clone https://github.com/codebat-research/talus.git
 cd talus
-cargo test --workspace --release
+cargo quickstart                     # one-process demo (see README, Quick start)
+cargo test-fast                      # talus-core + talus-mpc
+cargo test --workspace --release     # full suite, including networked tests
 ```
 
 ## Before submitting a pull request
