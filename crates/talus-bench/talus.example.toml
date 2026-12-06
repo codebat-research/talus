@@ -46,5 +46,5 @@ certs_dir = "/etc/talus/certs"
 
 [liveness]
 # Per-round wait bound in seconds. Unset = unbounded. A withholding party that
-# trips this is routed to blame in a deployment.
+# trips this makes the run abort; the party is not identified.
 round_timeout_secs = 30

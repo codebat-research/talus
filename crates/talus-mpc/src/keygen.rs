@@ -156,7 +156,7 @@ pub fn dealer_free_keygen<P: MlDsaLevel>(
         .collect();
 
     // ── (4) F_Open([[t]]) with an honest-majority consistency check (abort, no attribution). ──
-    let t_raw = open_coeffs_checked(&t_party_shares, threshold).expect("F_Open(t) detect-and-blame");
+    let t_raw = open_coeffs_checked(&t_party_shares, threshold).expect("F_Open(t) consistency check");
     let mut t = P::s2_zero();
     for i in 0..P::K {
         t.poly_mut(i).coeffs = t_raw[i];

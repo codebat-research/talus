@@ -9,7 +9,7 @@
 //! Per nonce, over a committee `C` (`|C| = coord.num_parties ≥ 2T-1`) bound to the
 //! signing quorum `S` (`signing_set`, `|S| = T`):
 //!   1. [`nonce_gen::nonce_dkg`](crate::nonce_gen::nonce_dkg) — committee draws `ŷ_h`, VSS to `S`;
-//!   2. [`bounded_nonce::prove_bounded_nonce`](crate::bounded_nonce::prove_bounded_nonce) — range proof, blame+abort;
+//!   2. [`bounded_nonce::prove_bounded_nonce`](crate::bounded_nonce::prove_bounded_nonce) — range proof, abort on an out-of-range contribution;
 //!   3. [`decompose::decompose_and_deal`](crate::decompose::decompose_and_deal) — floor Decompose + VSS-deal;
 //!   4. [`rho_mask::rand_stripe_coord`](crate::rho_mask::rand_stripe_coord) — full-stripe `[ρ_h]`;
 //!   5. [`open_b::open_b`](crate::open_b::open_b) — open the masked aggregate `B`;
@@ -267,7 +267,7 @@ pub fn multicore() -> bool {
 }
 
 /// Run the real pipeline for ONE nonce. Returns `None` if the range proof / committee binding
-/// blames a committee member or the nonce fails BCC — both are
+/// rejects a committee member's contribution or the nonce fails BCC — both are
 /// discard-and-retry cases in [`batch_preprocess_mpc`].
 pub fn preprocess_one<P: MlDsaLevel>(
     coord: &MpcCoordinatorState<P>,

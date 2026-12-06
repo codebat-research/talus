@@ -2195,7 +2195,10 @@ async fn main() -> Result<()> {
     let r_ar: Vec<u64> = a_w.iter().map(|v| v.iter().fold(0u64, |s, &x| (s + x) % q)).collect();
     mark(&mut stage, "mask_deal", t0, b0, &party);
 
-    // 3b. mask-link check. daBits from the TRUSTED TEST SOURCE (party 1).
+    // 3b. mask-link check. daBits from a TEST-ONLY party-1 dealer (seeded; party 1 knows every
+    //     daBit). This is the --mask-mode five branch; --profile os-model requires --qmask and
+    //     --mask-mode dabit2, never reaches it, and takes its daBits from the verified bank the
+    //     parties generate over the mesh.
     let (t0, b0) = (Instant::now(), party.bytes_sent());
     let nb = k * n * width; // order: lane, dealer, bit
     let (dab_bool, dab_ar): (Vec<u8>, Vec<u32>) = if id == 1 {

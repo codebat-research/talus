@@ -50,8 +50,8 @@
 //! `preprocess.rs`), the refresh runs the honest reshare-of-zero without a
 //! verifiable-commitment layer: the online signing path reconstructs `z` by
 //! Lagrange and never consults a commitment. A fully verifiable refresh would
-//! have each party VSS-commit to its zero-reshare polynomial and check those in a
-//! blame path; that verification sits on the same reshare-of-zero implemented here.
+//! have each party VSS-commit to its zero-reshare polynomial and check those before
+//! accepting the refresh; that verification sits on the same reshare-of-zero implemented here.
 //!
 //! # Erasure (mobile-adversary model)
 //!

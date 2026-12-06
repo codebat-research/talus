@@ -17,7 +17,8 @@ use crate::boolean::{self, BitShare};
 use crate::cef_and::{authenticated_and, gen_and_triple};
 
 /// One authenticated AND of two bit-sharings, using a fresh Beaver triple. Same value as the
-/// plain `boolean::band`, plus gate-level detect-and-blame.
+/// plain `boolean::band`, plus the gate's consistency-checked openings (a wrong opening share
+/// aborts; no attribution).
 fn auth_and(
     a: &[BitShare],
     b: &[BitShare],

@@ -7,13 +7,13 @@
 //! the network: [`all_deal`] has every committee party act as a dealer of its own
 //! secret (TALUS's DKG is dealer-free — each party contributes), sending each peer
 //! its share; [`open`] has every party broadcast the share it holds and locally
-//! run the honest-majority detect-and-blame reconstruction. Each is ONE mesh
+//! run the honest-majority checked reconstruction (abort on an off-polynomial share). Each is ONE mesh
 //! round.
 //!
 //! The proven degree-`(T-1)` Shamir math is REUSED verbatim from `talus_mpc`
 //! (`share_coeffs` / `open_coeffs_checked`); this module only distributes the
-//! message-passing, so the reconstructed secret and the blame verdict are exactly
-//! the single-process ones — now over real mTLS.
+//! message-passing, so the reconstructed secret and the abort decision (with its
+//! diagnostic party id) are exactly the single-process ones — now over real mTLS.
 //!
 //! `PartyShare`'s coefficient rows are `[u32; N]` (N = 256), which is past serde's
 //! built-in array cap, so shares cross the wire as `WireShare` (`Vec<Vec<u32>>`)
@@ -101,10 +101,12 @@ pub async fn all_deal(
 
 /// Networked `F_Open` (one mesh round on `round`): every committee party
 /// broadcasts the share it holds of the target secret, and each locally
-/// reconstructs by degree-`(T-1)` honest-majority detect-and-blame
-/// ([`open_coeffs_checked`]). Returns the reconstructed coefficient vector, or
-/// `InconsistentShares` naming an offending party if a broadcast share is off the
-/// polynomial (attribution unique while corrupt shares stay within `n >= T + 2t`).
+/// reconstructs by a degree-`(T-1)` honest-majority checked opening
+/// ([`open_coeffs_checked`]). Returns the reconstructed coefficient vector, or an
+/// `InconsistentShares` error (abort) if a broadcast share is off the polynomial. Its party
+/// id is a local diagnostic, not an attribution: it names the corrupt share only while
+/// corrupt shares stay within `n >= T + 2t`, and the mesh has no broadcast consistency, so
+/// different parties may see different shares.
 pub async fn open(
     party: &Party,
     round: u64,
@@ -175,8 +177,8 @@ mod tests {
     }
 
     /// A party that broadcasts a CORRUPTED share of a dealer's secret is detected
-    /// by the networked `F_Open` — every party's reconstruction returns a blame
-    /// error rather than a silently-wrong secret (n=5,T=3 is within the unique-
+    /// by the networked `F_Open` — every party's reconstruction returns an
+    /// `InconsistentShares` error rather than a silently-wrong secret (n=5,T=3 is within the unique-
     /// decoding bound for one corruption).
     #[tokio::test]
     async fn networked_vss_open_detects_a_corrupt_broadcast() {
@@ -207,15 +209,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&certs);
     }
 
-    /// The blame verdict survives the transport unchanged: the corrupt party is
-    /// the one named (checked directly on the reconstruction, no network needed).
+    /// The diagnostic id is the one the single-process reconstruction reports: with one
+    /// corrupt share at n=5, T=3 it is the corrupt party's id (checked directly on the
+    /// reconstruction, no network needed). This is a diagnostic, not identifiable abort.
     #[test]
     fn blame_names_the_corrupt_party() {
         let rng = ChaCha20Rng::seed_from_u64(7);
         let mut shares = share_coeffs(&secret_of(9), 3, 5, rng).expect("deal");
         shares[1].polys[0][0] ^= 1; // corrupt party 2 (index 1)
         match open_coeffs_checked(&shares, 3) {
-            Err(TalusError::InconsistentShares(p)) => assert_eq!(p, 2, "must blame party 2"),
+            Err(TalusError::InconsistentShares(p)) => assert_eq!(p, 2, "must report party 2"),
             other => panic!("expected InconsistentShares(2), got {other:?}"),
         }
     }

@@ -27,7 +27,7 @@ use talus_core::sharing::PartyId;
 use crate::dkg::{open_coeffs_checked, PartyShare};
 
 /// `F_Open` the masked aggregate `B = sum_h ([r_{0,h}] + [rho_h])` with
-/// detect-and-blame. Each input is a per-committee-member list; entry `h` maps a
+/// a consistency check (abort). Each input is a per-committee-member list; entry `h` maps a
 /// committee id to that member's degree-`(T-1)` `S2Vec` share of the value.
 ///
 /// Sums, per party, all `r_{0,h}` and `rho_h` shares into one aggregate share, then
@@ -47,8 +47,8 @@ pub fn open_b<P: MlDsaLevel>(
     parties.sort_unstable();
 
     // Robustness: every sharing must cover every committee id. A corrupt/short dealer that
-    // omits a party would otherwise panic the aggregator (`sh[&i]`); instead blame the
-    // omitting sharing's missing party as an inconsistent share.
+    // omits a party would otherwise panic the aggregator (`sh[&i]`); instead report the
+    // omitting sharing's missing party as an inconsistent share (abort).
     for sh in r0_shares.iter().chain(rho_shares.iter()) {
         for &i in &parties {
             if !sh.contains_key(&i) {
@@ -77,7 +77,7 @@ pub fn open_b<P: MlDsaLevel>(
         }
     }
 
-    // F_Open with detect-and-blame: only B is reconstructed.
+    // F_Open with a consistency check (abort): only B is reconstructed.
     open_coeffs_checked(&per_party, threshold)
 }
 
@@ -163,14 +163,14 @@ mod tests {
         let err = open_b::<MlDsa65>(&r0_sh, &rho_sh, threshold).unwrap_err();
         match err {
             talus_core::error::TalusError::InconsistentShares(p) => {
-                assert_eq!(p, 4, "wrong party blamed");
+                assert_eq!(p, 4, "wrong party id reported");
             }
             other => panic!("expected InconsistentShares, got {other:?}"),
         }
     }
 
     /// Audit fix (panic-hardening): a sharing that OMITS a committee party (a corrupt/short
-    /// dealer, or mismatched membership) must be blamed as an inconsistent share, not panic
+    /// dealer, or mismatched membership) must be reported as an inconsistent share, not panic
     /// the aggregator on the `sh[&i]` index.
     #[test]
     fn missing_party_share_is_blamed_not_panicked() {
@@ -186,7 +186,7 @@ mod tests {
 
         match open_b::<MlDsa65>(&r0_sh, &rho_sh, threshold).unwrap_err() {
             talus_core::error::TalusError::InconsistentShares(p) => {
-                assert_eq!(p, 3, "the omitted party must be blamed");
+                assert_eq!(p, 3, "the omitted party must be reported");
             }
             other => panic!("expected InconsistentShares(3), got {other:?}"),
         }

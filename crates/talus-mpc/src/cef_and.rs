@@ -94,7 +94,7 @@ pub fn bopen_checked(shares: &[BitShare], threshold: usize) -> Result<u8> {
         return Ok(secret0);
     }
 
-    // Large committee: skip the exponential subset search, blame best-effort.
+    // Large committee: skip the exponential subset search, report a best-effort id.
     if n > crate::dkg::MAX_BLAME_COMMITTEE {
         let bad = shares[threshold..]
             .iter()
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn corrupt_opening_share_is_detected_and_blamed() {
-        // A corrupt party (id 3) sends a wrong opening share: detect-and-blame must
+        // A corrupt party (id 3) sends a wrong opening share: the checked opening must
         // catch it during the d = x⊕a open (party 3 is an "extra" beyond the T base).
         let (threshold, n) = (2usize, 3usize);
         let mut rng = ChaCha20Rng::seed_from_u64(9);
@@ -280,7 +280,7 @@ mod tests {
         x[2].value ^= 0x5a;
         let err = authenticated_and(&x, &y, &t, threshold).unwrap_err();
         match err {
-            TalusError::InconsistentShares(p) => assert_eq!(p, 3, "wrong party blamed"),
+            TalusError::InconsistentShares(p) => assert_eq!(p, 3, "wrong party id reported"),
             other => panic!("expected InconsistentShares, got {other:?}"),
         }
     }
@@ -330,8 +330,8 @@ mod tests {
         assert_eq!(boolean::bopen(&authenticated_and(&x_bit, &y, &tri2, threshold).unwrap()[..threshold]), 1);
     }
 
-    /// A corrupt share among the FIRST `threshold` boolean shares must blame the
-    /// CORRUPT party, not frame an honest one — majority reconstruction at n=5, T=3.
+    /// A corrupt share among the FIRST `threshold` boolean shares must be reported with
+    /// the CORRUPT party's id, not an honest one's — majority reconstruction at n=5, T=3.
     #[test]
     fn bopen_checked_blames_a_corrupt_share_in_the_first_t() {
         let (threshold, n) = (3usize, 5usize);
@@ -340,7 +340,7 @@ mod tests {
         // Corrupt party 1 (index 0) — inside the base the old code trusted.
         shares[0].value ^= 1;
         match bopen_checked(&shares, threshold) {
-            Err(TalusError::InconsistentShares(p)) => assert_eq!(p, 1, "must blame corrupt party 1"),
+            Err(TalusError::InconsistentShares(p)) => assert_eq!(p, 1, "must report corrupt party 1"),
             other => panic!("expected InconsistentShares(1), got {other:?}"),
         }
     }
