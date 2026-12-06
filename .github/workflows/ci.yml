@@ -31,8 +31,15 @@ jobs:
       # Clippy findings are reported as warnings; only errors fail the job.
       - name: clippy
         run: cargo clippy --workspace --release --locked
+      # Broken or private intra-doc links fail the job; other rustdoc warnings do not.
+      - name: rustdoc
+        run: cargo doc --no-deps --workspace --locked
+        env:
+          RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links
       - name: build
         run: cargo build --release --locked
+      - name: quickstart example
+        run: cargo run --release --locked -p talus-mpc --example quickstart -- --seed 1
       # Release mode: the networked talus-bench tests are very slow in debug builds.
       - name: test
         run: cargo test --workspace --release --locked
