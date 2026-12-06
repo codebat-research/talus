@@ -15,7 +15,7 @@
 //! the single-process ones — now over real mTLS.
 //!
 //! `PartyShare`'s coefficient rows are `[u32; N]` (N = 256), which is past serde's
-//! built-in array cap, so shares cross the wire as [`WireShare`] (`Vec<Vec<u32>>`)
+//! built-in array cap, so shares cross the wire as `WireShare` (`Vec<Vec<u32>>`)
 //! and convert back on receipt.
 
 use std::collections::BTreeMap;

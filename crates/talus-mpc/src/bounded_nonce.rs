@@ -154,7 +154,7 @@ fn check_full_committee(s: &Shares, threshold: usize, n: usize) -> Result<()> {
 
 /// Prove one coordinate is in-box AND **bind** the edaBit-committed value to the
 /// caller's `Z_q` sharing `nonce_share` of that coordinate (the sharing carried
-/// downstream, e.g. the DKG `[yhat_h]`). Entry validation ([`check_full_committee`])
+/// downstream, e.g. the DKG `[yhat_h]`). Entry validation (`check_full_committee`)
 /// enforces `T>=1`, `n>=2T-1`, and the full designated committee on `nonce_share` and
 /// on the edaBit sharing, plus that the two are aligned (same ids, same order) BEFORE
 /// they are subtracted. Then two on-shares checks:

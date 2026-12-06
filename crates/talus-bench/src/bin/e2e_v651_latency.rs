@@ -1433,7 +1433,7 @@ mod qe {
             if terms.is_empty() { return Ok(vec![zero]); }
             self.sum_tree(&terms).await
         }
-        /// [v > bound] on 0/1 lanes: eq_j = v_j (bound bit 1) or 1 - v_j (bound bit 0); P_i = prod_{j>i} eq_j;
+        /// \[v > bound\] on 0/1 lanes: eq_j = v_j (bound bit 1) or 1 - v_j (bound bit 0); P_i = prod_{j>i} eq_j;
         /// flag = sum over bound bits c_i = 0 of (P_i - P_{i-1}) (= v_i P_i; exclusive events).
         pub async fn bit_gt(&mut self, v: &WI, bound: u64) -> Result<W> {
             let l = v.len();
@@ -1839,7 +1839,7 @@ async fn nonce_check_nq(
 }
 
 /// V5-style D/p nonce input check with the random-daBit link: the dealer deals the 18 Boolean bits of
-/// sigma = g + b - 1; the link residual is D = g + (b - 1) - sum 2^i [beta_i]_q; range flag [sigma > 2b - 1].
+/// sigma = g + b - 1; the link residual is D = g + (b - 1) - sum 2^i \[beta_i\]_q; range flag [sigma > 2b - 1].
 #[allow(clippy::too_many_arguments)]
 async fn nonce_check_dp(
     party: &Party,

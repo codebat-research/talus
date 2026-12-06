@@ -8,7 +8,7 @@
 //! output); binding = collision resistance, hiding = the random 32-byte opening.
 //!
 //! Note (honest scope): this is the commit-then-open route. A genuinely
-//! secret-shared [w1] opened in Round 1 (`w1_sharing_commit`) gives the same "hidden until Round 1"
+//! secret-shared `[w1]` opened in Round 1 (`w1_sharing_commit`) gives the same "hidden until Round 1"
 //! property and is a separate, larger refinement. The commitment provides the
 //! anti-rushing / anti-equivocation property.
 //!

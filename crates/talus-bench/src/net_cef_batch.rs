@@ -739,7 +739,7 @@ pub async fn v503_convert_batch(
     Ok((w1l.into_iter().zip(xl).collect(), tape))
 }
 /// TEST-ONLY: lane-batched sigma = (beta - R) mod q on Boolean shares (same 23-bit gadget as the
-/// conversion) and the flag [sigma > bound], for the masked nonce input check. 161 triples per lane.
+/// conversion) and the flag \[sigma > bound\], for the masked nonce input check. 161 triples per lane.
 #[allow(clippy::too_many_arguments)]
 pub async fn v505_sigma_flags(
     party: &Party,

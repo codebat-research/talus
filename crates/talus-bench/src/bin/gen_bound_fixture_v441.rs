@@ -1,8 +1,8 @@
 //! TEST-ONLY helper: fresh per-party TLS credentials from one fresh
 //! test CA (dual-EKU leaf per party), and BOUND configs for ML-DSA-44 and ML-DSA-65 with their
-//! pins. Writes <dir>/p<i>/ (PEM files), <dir>/talus44.toml, <dir>/talus65.toml, <dir>/pin44.txt,
-//! <dir>/pin65.txt.
-//! Usage: gen_bound_fixture_v441 <dir> <port_base> [n]
+//! pins. Writes `<dir>/p<i>/` (PEM files), `<dir>/talus44.toml`, `<dir>/talus65.toml`, `<dir>/pin44.txt`,
+//! `<dir>/pin65.txt`.
+//! Usage: `gen_bound_fixture_v441 <dir> <port_base> [n]`
 
 use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose};
 use talus_bench::tls;

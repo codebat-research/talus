@@ -6,18 +6,20 @@
 //!
 //! Per nonce, over a committee `C` (`|C| = coord.num_parties ≥ 2T-1`) bound to the
 //! signing quorum `S` (`signing_set`, `|S| = T`):
-//!   1. [`nonce_gen::nonce_dkg`] — committee draws `ŷ_h`, VSS to `S`;
-//!   2. [`bounded_nonce::prove_bounded_nonce`] — range proof, blame+abort;
-//!   3. [`decompose::decompose_and_deal`] — floor Decompose + VSS-deal;
-//!   4. [`rho_mask::rand_stripe_coord`] — full-stripe `[ρ_h]`;
-//!   5. [`open_b::open_b`] — open the masked aggregate `B`;
-//!   6. [`cef::cef_combine_coord`] — on-shares carry elimination → `[w_1]_2`, `[x]_2`;
-//!   7. [`bcc::bcc_pass`] — BCC filter (discard + retry on fail);
-//!   8. [`w1_commit`] / [`w1_sharing_commit`] — commitment binding Round 1.
+//!   1. [`nonce_gen::nonce_dkg`](crate::nonce_gen::nonce_dkg) — committee draws `ŷ_h`, VSS to `S`;
+//!   2. [`bounded_nonce::prove_bounded_nonce`](crate::bounded_nonce::prove_bounded_nonce) — range proof, blame+abort;
+//!   3. [`decompose::decompose_and_deal`](crate::decompose::decompose_and_deal) — floor Decompose + VSS-deal;
+//!   4. [`rho_mask::rand_stripe_coord`](crate::rho_mask::rand_stripe_coord) — full-stripe `[ρ_h]`;
+//!   5. [`open_b::open_b`](crate::open_b::open_b) — open the masked aggregate `B`;
+//!   6. [`cef::cef_combine_coord`](crate::cef::cef_combine_coord) — on-shares carry elimination → `[w_1]_2`, `[x]_2`;
+//!   7. [`bcc::bcc_pass`](crate::bcc::bcc_pass) — BCC filter (discard + retry on fail);
+//!   8. [`w1_commit`](crate::w1_commit) / [`w1_sharing_commit`](crate::w1_sharing_commit) — commitment binding Round 1.
 //!
 //! COST: simulating every party's shares and every authenticated AND for all
-//! `n_ℓ·k` coordinates is minutes per nonce — inherent to a single-process MPC
-//! reference. Batch tests are `#[ignore]`d (reference-vector generation on demand).
+//! `n_ℓ·k` coordinates is the dominant cost of a single-process MPC reference: about
+//! 12 s of wall time per passing nonce at ML-DSA-65 with 3 rayon threads (measured with
+//! the `quickstart` example), more on one core. Batch tests that preprocess many nonces
+//! are `#[ignore]`d (reference-vector generation on demand).
 
 use std::collections::HashMap;
 

@@ -5,7 +5,7 @@
 //! Real boolean circuit over the `GF(2^8)` bit-sharings: scanning from MSB to
 //! LSB it maintains `[[gt]]_2` (is `x > B` so far) and `[[eq]]_2` (is the prefix
 //! equal). Every non-linear step is an **authenticated** Beaver AND
-//! ([`cef_and::authenticated_and`], detect-and-blame openings) — the same gate the
+//! ([`cef_and::authenticated_and`](crate::cef_and::authenticated_and), detect-and-blame openings) — the same gate the
 //! CEF carry tree uses — so a corrupt minority cannot flip a comparison bit (`δ`, `k`,
 //! a rejection flag) without being detected. Linear steps use XOR / public constants.
 

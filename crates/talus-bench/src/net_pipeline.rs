@@ -1,6 +1,6 @@
 //! The fully-networked one-coordinate preprocess, with **no
 //! offline-pool crutch on the mask**. It wires the real networked mask sampler
-//! ([`net_and::sample_rho`]) and the shared-`B` open into the CEF, so the only
+//! ([`net_and::sample_rho`](crate::net_and::sample_rho)) and the shared-`B` open into the CEF, so the only
 //! values a party ever uses locally are its OWN nonce-derived `r0_h`/`w1h_h` — the
 //! coordinate mask `ρ_h` is **jointly sampled and known to no one**.
 //!
@@ -22,7 +22,7 @@
 //! `ρ_h`" holds for honest parties with ideal (secret, correct) triples; it is NOT
 //! established for the triple sources used here: the CI tests and the demo binary take
 //! triples from `deal_triples`, a CENTRAL pool dealt from a PUBLIC shared seed, so every
-//! party can know all triple masks. [`net_and::gen_triple_distributed`] matches the
+//! party can know all triple masks. [`net_and::gen_triple_distributed`](crate::net_and::gen_triple_distributed) matches the
 //! `TripleShare` interface, but its malicious security and seed secrecy are not proved
 //! here. This path also does NOT cover: malicious generation, typed ownership/range/
 //! binding checks of the inputs, the clearance test (the CEF's `x` output is discarded),

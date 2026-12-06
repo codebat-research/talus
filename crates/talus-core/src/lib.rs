@@ -5,7 +5,7 @@
 //! ## Modules
 //!
 //! - [`params`]: ML-DSA constants (Q, N) + Montgomery arithmetic
-//! - [`ring`]: Polynomial ring Z_q[X]/(X^256+1), NTT, PolyVec
+//! - [`ring`]: Polynomial ring `Z_q[X]/(X^256+1)`, NTT, PolyVec
 //! - [`level`]: ML-DSA security levels (MlDsa44, MlDsa65, MlDsa87) + traits
 //! - [`mldsa`]: FIPS 204 building blocks (Decompose, SampleInBall, Power2Round, …)
 //! - [`bcc`]: BCC condition check (offline filter for preprocessing)

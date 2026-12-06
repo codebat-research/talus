@@ -13,7 +13,7 @@
 //! Party `i` **accepts** connections from every higher id (`j > i`) on its own
 //! listener and **dials** every lower id (`j < i`). So the lowest id only
 //! listens, the highest id only dials, and there is no double-connect. After the
-//! mutual-TLS handshake the dialer sends a one-frame [`HelloId`] so the acceptor
+//! mutual-TLS handshake the dialer sends a one-frame `HelloId` so the acceptor
 //! learns which logical party it is (the TCP peer address is not the identity).
 //! Because a party's dials target only lower ids — which begin listening before
 //! anyone dials — and its accepts wait only on higher ids, the bootstrap
@@ -21,7 +21,7 @@
 //!
 //! ## Deadlock freedom at runtime
 //! Every peer connection is `split` into a read half (owned by a background
-//! reader task that continuously drains frames into the shared [`Inbox`]) and a
+//! reader task that continuously drains frames into the shared `Inbox`) and a
 //! write half (behind a mutex). Because reads always make progress independently
 //! of what this party is writing, a party may `broadcast` to all peers and only
 //! then `recv_round` without ever deadlocking on a full socket buffer.

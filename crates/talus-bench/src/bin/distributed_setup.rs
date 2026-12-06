@@ -9,17 +9,17 @@
 //! hardcoded localhost.)
 //!
 //! Each process establishes its view of the full mesh, then runs:
-//!   * Phase A — the networked nonce-DKG ([`net_nonce`]): a distributed phase
+//!   * Phase A — the networked nonce-DKG ([`net_nonce`](talus_bench::net_nonce)): a distributed phase
 //!     whose pooled shares reconstruct `Σ_h ŷ_h` (its output is not used by Phase B).
 //!   * Phase B — `--coords` networked CEF coordinates
-//!     ([`net_pipeline::preprocess_coord_networked`]): a jointly-sampled mask
+//!     ([`net_pipeline::preprocess_coord_networked`](talus_bench::net_pipeline::preprocess_coord_networked)): a jointly-sampled mask
 //!     + a shared-`B` open, each self-verified against plaintext `HighBits` of a
 //!     PUBLIC demo fixture.
 //!
 //! Each process then prints its wall-clock + on-wire bytes.
 //!
 //! Scope note (the paper's statements govern): `ρ_h` is jointly
-//! sampled via [`net_and::sample_rho`] and `B` is opened from summed shares, but the
+//! sampled via [`net_and::sample_rho`](talus_bench::net_and::sample_rho) and `B` is opened from summed shares, but the
 //! Beaver triples come from `deal_triples`, a CENTRAL test pool dealt from a PUBLIC
 //! shared seed, so every party can know all triple masks; "no party knows or steers
 //! `ρ_h`" is therefore NOT established by this binary. Phase B's per-party inputs

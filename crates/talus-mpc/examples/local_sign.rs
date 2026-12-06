@@ -1,20 +1,21 @@
-//! Threshold-sign a message with TALUS-MPC in one process, then verify it with a
-//! stock ML-DSA verifier. This is the shortest path from "I have the crate" to "I
-//! produced a FIPS-204 threshold signature".
+//! Threshold-sign a message with TALUS-MPC in one process through the
+//! `TalusSession` facade (`keygen`, then `sign`), then verify it with the crate's
+//! FIPS 204 verifier. For a step-by-step transcript of the same flow, see the
+//! `quickstart` example.
 //!
-//!     cargo run -p talus-mpc --example local_sign
+//!     cargo run --release -p talus-mpc --example local_sign
 //!
 //! It runs all parties in-process (for a real over-the-network deployment the
 //! parties live on separate hosts; see the `distributed_*` binaries in talus-bench).
-//! The signature it prints verifies under any unmodified ML-DSA verifier — the
-//! threshold construction is invisible to the verifier.
+//! The signature is an ordinary ML-DSA signature: the threshold construction is
+//! invisible to the verifier.
 //!
-//! NOTE ON SPEED: this single process simulates every party's shares and every
-//! authenticated gate of the offline preprocessing, which is minutes per nonce even
-//! at ML-DSA-44 (the fastest level, used here). That cost is the reference
-//! simulation, not the protocol — a real deployment runs the parties in parallel on
-//! separate hosts. Change `MlDsa44` to `MlDsa65` / `MlDsa87` for the higher levels;
-//! the call is identical.
+//! NOTE ON SPEED: this single process simulates every party. With 3 threads
+//! (`RAYON_NUM_THREADS=3`) the run took about 9 s here at ML-DSA-44, after an
+//! incremental release build; most of the time is the offline preprocessing. That is
+//! the cost of the single-process simulation, not a latency measurement of a
+//! deployment, where the parties run in parallel on separate hosts. Change `MlDsa44`
+//! to `MlDsa65` / `MlDsa87` for the higher levels; the call is identical.
 
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
