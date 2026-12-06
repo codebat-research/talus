@@ -17,7 +17,7 @@
 //! Built on top of this (now landed): `F_Rand[S_eta]` via the secret-shared rejection
 //! sampling of Quorus Protocol 10 (`f_rand.rs`, dealer-free; each secret coefficient uniform on `[-eta, eta]`, as in FIPS 204 key generation), and the
 //! `Pi_GEN` driver itself (`keygen.rs`: `[[t]] = A[[s1]] + [[s2]]` on shares, open only `t`
-//! via detect-and-blame, publish `pk = (rho, t1)`, output the sharings).
+//! via a checked opening that aborts on an inconsistent share, publish `pk = (rho, t1)`, output the sharings).
 
 use rand_chacha::ChaCha20Rng;
 use talus_core::error::{Result, TalusError};
@@ -143,8 +143,8 @@ pub fn open_coeffs(shares: &[PartyShare]) -> Result<Vec<[u32; N]>> {
 
 /// Largest committee for which a fault triggers the exhaustive majority search below. Above
 /// this, subset enumeration (`C(n, T)`) is too expensive, so a detected fault is reported
-/// with a best-effort blame; correct attribution on large committees needs a Berlekamp–Welch
-/// decoder (out of scope for this reference).
+/// with a best-effort diagnostic id; a correct id on large committees would need a
+/// Berlekamp–Welch decoder (out of scope for this reference).
 pub(crate) const MAX_BLAME_COMMITTEE: usize = 12;
 
 /// Whether share `s` lies on the degree-`(T-1)` polynomial defined by `base` (which has
@@ -160,19 +160,21 @@ fn share_on_poly(base: &[PartyShare], candidate: &[[u32; N]], s: &PartyShare) ->
     Ok(&open_coeffs(&probe)? == candidate)
 }
 
-/// `F_Open` with degree-`(T-1)` detect-and-blame (honest majority). On the common all-honest
-/// path it reconstructs from the first `threshold` shares and confirms every other share is
-/// consistent. If a fault is detected it runs **majority reconstruction** — the reconstructed
-/// secret agreed by the most shares is the true one — and blames the shares off that
-/// polynomial, so a corrupt share among the first `threshold` no longer frames an honest
-/// party. Returns the reconstructed vector or `InconsistentShares` naming an offending party.
+/// `F_Open` with a degree-`(T-1)` consistency check (honest majority; abort on failure). On
+/// the common all-honest path it reconstructs from the first `threshold` shares and confirms
+/// every other share is consistent. If a fault is detected it runs **majority
+/// reconstruction** — the reconstructed secret agreed by the most shares — and reports the
+/// first share off that polynomial, so a corrupt share among the first `threshold` does not
+/// by itself make the report name an honest party. Returns the reconstructed vector or an
+/// `InconsistentShares` error (abort) carrying that party id.
 ///
-/// Correctness of ATTRIBUTION holds while the number of corrupt shares `t` is within the
-/// unique-decoding bound `n >= threshold + 2t` (e.g. it correctly pins any single corrupt
-/// share at `n = 5, T = 3`, regardless of its position). Beyond that bound a fault is still
-/// DETECTED and the open ABORTS (no wrong secret is ever returned), but the blamed party is
-/// best-effort — full identifiable-abort at `n = 2T-1` needs the paper's deferred per-party
-/// verifiable-share proofs, which are not part of the current paper's claims.
+/// The id is a diagnostic, not an attribution. It names the corrupt share only while the
+/// number of corrupt shares `t` is within the unique-decoding bound `n >= threshold + 2t`
+/// (e.g. a single corrupt share at `n = 5, T = 3`, regardless of its position). Beyond that
+/// bound a fault is still DETECTED and the open ABORTS (no wrong secret is ever returned),
+/// but the reported id may be wrong. Identifiable abort at `n = 2T-1` would need per-party
+/// verifiable-share proofs, which are not part of the paper's claims; the protocol aborts
+/// without identification.
 pub fn open_coeffs_checked(
     shares: &[PartyShare],
     threshold: usize,
@@ -234,7 +236,7 @@ pub fn open_coeffs_checked(
     }
     let (_, candidate, base) = best.expect("at least one threshold-subset exists");
 
-    // Blame the first share that is NOT on the majority polynomial.
+    // Report the first share that is NOT on the majority polynomial.
     for s in shares {
         if !share_on_poly(&base, &candidate, s)? {
             return Err(TalusError::InconsistentShares(s.party_id));
@@ -321,8 +323,8 @@ mod tests {
         assert!(matches!(err, Err(TalusError::InconsistentShares(4))), "got {err:?}");
     }
 
-    /// A corrupt share among the FIRST `threshold` shares must blame the CORRUPT party,
-    /// not frame an honest one — at honest-majority `n = 5, T = 3` (within the unique-decoding
+    /// A corrupt share among the FIRST `threshold` shares must be reported with the CORRUPT
+    /// party's id, not an honest one's — at honest-majority `n = 5, T = 3` (within the unique-decoding
     /// bound), majority reconstruction pins it regardless of position.
     #[test]
     fn open_checked_blames_a_corrupt_share_in_the_first_t() {
@@ -337,7 +339,7 @@ mod tests {
         let err = open_coeffs_checked(&shares, 3);
         assert!(
             matches!(err, Err(TalusError::InconsistentShares(1))),
-            "must blame the corrupt party 1, not an honest party; got {err:?}"
+            "must report the corrupt party 1, not an honest party; got {err:?}"
         );
 
         // The 4 honest shares still reconstruct the true secret via the fast path.

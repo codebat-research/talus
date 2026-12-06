@@ -6,7 +6,7 @@
 //! ([`talus_mpc::bitltc::bit_gt`], used by `F_Rand`'s `d = 1[r > 2·eta]` and the
 //! CEF) is a circuit of them. Distributing the AND is exactly: **open `d = x⊕a`
 //! and `e = y⊕b`** (two boolean `F_Open`s over the mesh, honest-majority
-//! detect-and-blame) and then recombine locally — `[z] = [c] ⊕ e·[a] ⊕ d·[b] ⊕
+//! consistency check, which aborts on an off-polynomial share) and then recombine locally — `[z] = [c] ⊕ e·[a] ⊕ d·[b] ⊕
 //! d·e`. Each party runs the SAME per-share arithmetic as the single-process
 //! gadget on its OWN share, so the opened value and the result are identical to
 //! the reference — now over real mTLS.
@@ -311,8 +311,9 @@ pub async fn sample_rho(
 
 /// Networked boolean `F_Open` (one mesh round): every party broadcasts its
 /// `GF(2^8)` share and each reconstructs by degree-`(T-1)` honest-majority
-/// detect-and-blame ([`talus_mpc::cef_and::bopen_checked`]). Returns the opened bit, or a
-/// blame error if a broadcast share is off the polynomial. TYPED opening ([`bopen_bit`]):
+/// consistency check ([`talus_mpc::cef_and::bopen_checked`]). Returns the opened bit, or an
+/// `InconsistentShares` error (abort; its party id is a diagnostic, not an attribution) if a
+/// broadcast share is off the polynomial. TYPED opening ([`bopen_bit`]):
 /// after the consistency check and reconstruction, a reconstructed value outside
 /// `{0,1}` is rejected as ill-typed (individual shares are never range-checked). Use
 /// only for BOOLEAN secrets; arithmetic openings go through `net_vss`.

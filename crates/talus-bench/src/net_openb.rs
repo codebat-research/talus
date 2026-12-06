@@ -30,8 +30,8 @@ use crate::net_vss;
 /// (`m_h = r_{0,h}+ρ_h`, an `S2Vec`) to the whole committee, sums the share it
 /// receives of every committee member's `m_h` into its aggregate share of
 /// `B = Σ_h m_h`, and `F_Open`s `B`. Two mesh rounds (`round` deal, `round+1`
-/// open). Returns the opened `B` (`K·N` coefficients), or a blame error if a
-/// broadcast share is inconsistent.
+/// open). Returns the opened `B` (`K·N` coefficients), or an
+/// `InconsistentShares` error (abort) if a broadcast share is inconsistent.
 pub async fn deal_and_open_aggregate<P: MlDsaLevel>(
     party: &Party,
     round: u64,

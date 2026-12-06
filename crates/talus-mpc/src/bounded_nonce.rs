@@ -19,7 +19,7 @@
 //!      `[oor]_2 = [shift > span-1]_2`;
 //!   4. open ONLY the 1-bit flag `oor`; `shift` (hence `yhat_h`) is never opened.
 //!      `oor == 0` ⇒ accept; `oor == 1` ⇒ the coordinate is out of the box, so
-//!      `h` is blamed and the preprocess aborts — offline, before any `z_h`.
+//!      `h`'s contribution is flagged and the preprocess aborts — offline, before any `z_h`.
 //!
 //! ## Security boundary
 //! Only the aggregate 1-bit accept flag is public; it is a deterministic function
@@ -227,7 +227,9 @@ pub fn prove_coord_in_box_bound(
 pub struct BoundedNonceProof {
     /// `accept[h]` = every coordinate of member `h`'s contribution is in-box.
     pub accept: Vec<bool>,
-    /// Committee members (1-based ids) whose proof opened a reject — blamed, abort.
+    /// Committee members (1-based ids) whose range check opened a reject; the preprocess aborts.
+    /// This is the per-contribution result of this single-process reference (semi-honest
+    /// gates), not identifiable abort.
     pub blamed: Vec<PartyId>,
 }
 
@@ -240,7 +242,7 @@ impl BoundedNonceProof {
 
 /// Prove every committee member's contribution `yhat_h` lies coordinate-wise
 /// in `[-gamma1/|C|+1, gamma1/|C|]` (preprocessing), opening only the
-/// per-member accept flag. A member with any out-of-box coordinate is blamed
+/// per-member accept flag. A member with any out-of-box coordinate is flagged
 /// (short-circuits on its first bad coordinate). Honest members always accept.
 pub fn prove_bounded_nonce<P: MlDsaLevel>(
     contributions: &[P::S1Vec],
@@ -413,7 +415,7 @@ mod tests {
         let proof =
             prove_bounded_nonce::<MlDsa44>(&contribs, committee, threshold, &mut rng).unwrap();
         assert!(!proof.all_ok(), "out-of-box committee must not pass");
-        assert_eq!(proof.blamed.len(), committee, "every out-of-box member is blamed");
+        assert_eq!(proof.blamed.len(), committee, "every out-of-box member is flagged");
         assert!(proof.accept.iter().all(|&a| !a), "no out-of-box member accepts");
     }
 

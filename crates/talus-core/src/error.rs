@@ -17,7 +17,8 @@ pub enum TalusError {
     /// Modular inverse does not exist (element is zero or not coprime to q).
     NoModularInverse,
     /// A Shamir share is inconsistent with the reconstructed degree-(T-1)
-    /// polynomial (honest-majority detect-and-blame); carries the offending party id.
+    /// polynomial (honest-majority consistency check; the open aborts). Carries a
+    /// diagnostic party id, not an attribution.
     InconsistentShares(u32),
 }
 

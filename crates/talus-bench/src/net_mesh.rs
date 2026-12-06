@@ -52,14 +52,15 @@
 //!   layer — the paper's anti-equivocation echo , realized for the online path
 //!   by `blame`/`party_auth`'s signed echoes; the offline mesh here does NOT add
 //!   it. Value INCONSISTENCY is still caught at the authenticated `F_Open`s
-//!   (`bopen_checked` / `open_coeffs_checked`, detect-and-blame); cross-party
+//!   (`bopen_checked` / `open_coeffs_checked`, which abort without attribution); cross-party
 //!   equivocation is the residual not covered.
 //! * **Semi-honest dealing.** VSS deals (`net_vss`, `net_and::bit_deal`) carry no
 //!   dealer commitment (no Feldman); a malicious dealer's inconsistent shares are
 //!   caught only at the authenticated open, matching the single-process reference.
-//! * **Liveness — not guarded.** `recv_round` has no timeout: a withholding party
-//!   stalls it (a DoS, not a safety break). A deployment adds round timeouts +
-//!   the blame path.
+//! * **Liveness — not guarded by default.** With the default unbounded round timeout,
+//!   `recv_round` waits forever: a withholding party stalls it (a DoS, not a safety
+//!   break). `Party::set_round_timeout` turns the stall into an error, i.e. an abort; it
+//!   does not identify the withholding party.
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -200,8 +201,8 @@ pub struct Party {
     /// cost harness measure real per-primitive communication cost.
     bytes_sent: Arc<AtomicU64>,
     /// Per-round liveness bound: if set, `recv_round` returns an error instead of
-    /// blocking forever when a party withholds its message (a DoS, caught by the
-    /// blame path in a deployment). `None` = unbounded (the reference/test default).
+    /// blocking forever when a party withholds its message (a DoS; the error aborts
+    /// the run and does not identify the withholding party). `None` = unbounded (the reference/test default).
     round_timeout: Option<std::time::Duration>,
     /// TEST instrumentation: synthetic one-way delay (ms) applied once per send group; 0 = off.
     flight_delay_ms: AtomicU64,
@@ -448,7 +449,7 @@ impl Party {
 
     /// Set (or clear) the per-round liveness bound: with `Some(d)`, `recv_round`
     /// errors after `d` instead of hanging on a withholding party. A deployment
-    /// sets this and routes the error into the blame path; the reference leaves it
+    /// sets this so that a stall becomes an abort; the reference leaves it
     /// `None` (unbounded).
     pub fn set_round_timeout(&mut self, d: Option<std::time::Duration>) {
         self.round_timeout = d;

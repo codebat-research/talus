@@ -3,7 +3,7 @@
 //! These vectors let a third party replay the distributed protocol
 //! deterministically: from FIXED seeds the TALUS-MPC distributed protocols
 //! (dealer-free KeyGen, edaBit/VSS preprocessing + T-quorum online signing,
-//! detect-and-blame open, and HJKY95 proactive refresh) run to FIXED, checked-in
+//! consistency-checked open, and HJKY95 proactive refresh) run to FIXED, checked-in
 //! golden transcripts. Every run with the same seed produces byte-identical
 //! output; a golden `assert` FAILS the instant a protocol's output drifts, so
 //! these tests are the reproducibility gate for the reference implementation.
