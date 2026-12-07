@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TALUS — Threshold ML-DSA</title>
+<title>TALUS: Threshold ML-DSA</title>
 <meta name="description" content="TALUS is a two-round threshold signing protocol for ML-DSA (FIPS 204). Paper, code and project history.">
 <link rel="canonical" href="https://talus-pqc.org/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://talus-pqc.org/">
-<meta property="og:title" content="TALUS — Threshold ML-DSA via Boundary Clearance">
+<meta property="og:title" content="TALUS: Threshold ML-DSA via Boundary Clearance">
 <meta property="og:description" content="A two-round threshold signing protocol for ML-DSA (FIPS 204). Paper, code and project history.">
 <meta property="og:image" content="https://talus-pqc.org/share.jpg">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -49,10 +49,12 @@ li{margin:4px 0}
 .updates li:last-child{border-bottom:0}
 .updates time{color:var(--muted);font-variant-numeric:tabular-nums}
 code{font:14px ui-monospace,Consolas,monospace}
-.tbl{overflow-x:auto;margin:6px 0 8px}
-table{border-collapse:collapse;width:100%;font-size:15.5px;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
-th{font-weight:600;color:var(--ink);font-size:14px}
+.tbl{overflow-x:auto;margin:10px 0 14px}
+table{border-collapse:collapse;font-size:15.5px;font-variant-numeric:tabular-nums;border:1px solid var(--rule)}
+th,td{padding:6px 16px;line-height:1.4;border:1px solid var(--rule);white-space:nowrap}
+th{background:var(--tint);font-weight:600;color:var(--ink);text-align:right}
+td{text-align:right}
+td:first-child,th:first-child{text-align:left}
 pre{background:var(--tint);padding:14px 16px;border-radius:4px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;color:var(--ink);margin:0 0 16px}
 footer{margin-top:56px;padding:22px 0 40px;border-top:1px solid var(--rule);font-size:15px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 footer a{color:inherit}
@@ -117,7 +119,7 @@ footer a{color:inherit}
     <div><dt>Threshold</dt><dd>any T of n parties</dd></div>
   </dl>
   <p>TALUS is a threshold signing protocol for <a href="https://csrc.nist.gov/pubs/fips/204/final">ML-DSA (FIPS 204)</a>, the NIST post-quantum signature standard. Several parties hold shares of one signing key, and any T of them can sign together; no single machine ever holds the whole key. Signing takes two online rounds, and the result is an ordinary ML-DSA signature that any FIPS 204 verifier accepts.</p>
-  <p>Splitting ML-DSA is hard because a signer retries several times per signature, and the check behind each retry depends on the secret key. TALUS settles that check before the message arrives: a committee prepares candidates in advance and keeps only those that cannot fail, so the online part stays at two rounds for any threshold.</p>
+  <p>Splitting ML-DSA is hard because a signer retries several times per signature, and the check behind each retry depends on the secret key. TALUS settles that check before the message arrives: a committee prepares candidates in advance and keeps only those that pass the key-dependent check, so the online part stays at two rounds for any threshold.</p>
   <figure class="fig">
     <svg viewBox="0 0 560 320" role="img" aria-label="Any three of five key holders produce one ML-DSA signature, which a standard FIPS 204 verifier accepts.">
       <rect class="f-on" x="10" y="30" width="116" height="38"/><text class="f-t" x="68" y="54" text-anchor="middle">Party 1</text><path class="f-ln" d="M126 49 C 178 49, 178 157, 226 157"/><rect class="f-on" x="10" y="84" width="116" height="38"/><text class="f-t" x="68" y="108" text-anchor="middle">Party 2</text><path class="f-ln" d="M126 103 C 178 103, 178 157, 226 157"/><rect class="f-on" x="10" y="138" width="116" height="38"/><text class="f-t" x="68" y="162" text-anchor="middle">Party 3</text><path class="f-ln" d="M126 157 C 178 157, 178 157, 226 157"/><rect class="f-off" x="10" y="192" width="116" height="38"/><text class="f-tm" x="68" y="216" text-anchor="middle">Party 4</text><rect class="f-off" x="10" y="246" width="116" height="38"/><text class="f-tm" x="68" y="270" text-anchor="middle">Party 5</text>
@@ -130,7 +132,7 @@ footer a{color:inherit}
     <figcaption><b>Figure 1.</b> Any three of five key holders produce one ordinary ML-DSA signature. The other two take no part. The result is checked with an unmodified FIPS 204 verifier, which needs no knowledge of the parties.</figcaption>
   </figure>
   <h2>Security status</h2>
-  <p>TALUS is a research prototype and has not been audited. Its security rests on the assumptions behind ML-DSA plus one additional, explicitly stated assumption, and each key has a fixed signature budget after which it is rotated. The <a href="https://github.com/codebat-research/talus#limits">README</a> lists what the prototype implements in full and what it simulates.</p>
+  <p>TALUS is an unaudited research prototype; its security relies on one assumption beyond those of ML-DSA and on a per-key signature limit (see the <a href="https://github.com/codebat-research/talus#limits">README</a>).</p>
 </section>
 
 <section id="papers">
@@ -149,14 +151,23 @@ footer a{color:inherit}
 cd talus
 cargo run --release --example quickstart</pre>
   <div class="tbl"><table>
-    <thead><tr><th>Parameter set</th><th>Signature</th><th>Public key</th><th>Preprocessing run</th><th>Online, 2 rounds</th></tr></thead>
+    <thead><tr><th>Parameter set</th><th>Signature</th><th>Public key</th></tr></thead>
     <tbody>
-      <tr><td>ML-DSA-44</td><td>2420 B</td><td>1312 B</td><td>6.8 s</td><td>0.3 ms</td></tr>
-      <tr><td>ML-DSA-65</td><td>3309 B</td><td>1952 B</td><td>9.9 s</td><td>0.5 ms</td></tr>
-      <tr><td>ML-DSA-87</td><td>4627 B</td><td>2592 B</td><td>13.5 s</td><td>0.7 ms</td></tr>
+      <tr><td>ML-DSA-44</td><td>2420 B</td><td>1312 B</td></tr>
+      <tr><td>ML-DSA-65</td><td>3309 B</td><td>1952 B</td></tr>
+      <tr><td>ML-DSA-87</td><td>4627 B</td><td>2592 B</td></tr>
     </tbody>
   </table></div>
-  <p class="note">3-of-5, all parties in one process on an AMD Ryzen 7 7800X3D (three threads), so network latency is not included. A signature needs about three preprocessing runs on average. Details and reproduction: <a href="https://github.com/codebat-research/talus#benchmarks">README</a>.</p>
+  <p>Measured with the repository&rsquo;s networked harness (<code>scripts/e2e_localhost.sh</code>): ML-DSA-65, 3-of-5, five party processes on one machine talking over localhost.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Step</th><th>Time</th><th>Traffic per party</th></tr></thead>
+    <tbody>
+      <tr><td>One preprocessing run (offline)</td><td>3.3 s</td><td>49 MB</td></tr>
+      <tr><td>Online round 1</td><td>12 ms</td><td>&ndash;</td></tr>
+      <tr><td>Online round 2</td><td>1.3 ms</td><td>&ndash;</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Means over 22 preprocessing runs and 9 signatures on an AMD Ryzen 7 7800X3D. Localhost has no network delay, so a deployment adds two network round trips online. A signature needs about three preprocessing runs on average. Details and reproduction: <a href="https://github.com/codebat-research/talus#benchmarks">README</a>.</p>
 </section>
 
 <section id="updates">
