@@ -49,6 +49,10 @@ li{margin:4px 0}
 .updates li:last-child{border-bottom:0}
 .updates time{color:var(--muted);font-variant-numeric:tabular-nums}
 code{font:14px ui-monospace,Consolas,monospace}
+.tbl{overflow-x:auto;margin:6px 0 8px}
+table{border-collapse:collapse;width:100%;font-size:15.5px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 14px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-weight:600;color:var(--ink);font-size:14px}
 pre{background:var(--tint);padding:14px 16px;border-radius:4px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;color:var(--ink);margin:0 0 16px}
 footer{margin-top:56px;padding:22px 0 40px;border-top:1px solid var(--rule);font-size:15px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 footer a{color:inherit}
@@ -144,7 +148,15 @@ footer a{color:inherit}
 <pre>git clone https://github.com/codebat-research/talus
 cd talus
 cargo run --release --example quickstart</pre>
-  <p>Online signing takes two rounds, and signatures have the standard ML-DSA sizes (2420, 3309 and 4627 bytes). Measured timings and how to reproduce them are in the <a href="https://github.com/codebat-research/talus#benchmarks">README</a>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Parameter set</th><th>Signature</th><th>Public key</th><th>Preprocessing run</th><th>Online, 2 rounds</th></tr></thead>
+    <tbody>
+      <tr><td>ML-DSA-44</td><td>2420 B</td><td>1312 B</td><td>6.8 s</td><td>0.3 ms</td></tr>
+      <tr><td>ML-DSA-65</td><td>3309 B</td><td>1952 B</td><td>9.9 s</td><td>0.5 ms</td></tr>
+      <tr><td>ML-DSA-87</td><td>4627 B</td><td>2592 B</td><td>13.5 s</td><td>0.7 ms</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">3-of-5, all parties in one process on an AMD Ryzen 7 7800X3D (three threads), so network latency is not included. A signature needs about three preprocessing runs on average. Details and reproduction: <a href="https://github.com/codebat-research/talus#benchmarks">README</a>.</p>
 </section>
 
 <section id="updates">
