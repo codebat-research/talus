@@ -327,12 +327,12 @@ See [SECURITY.md](SECURITY.md) for how to report a problem.
 
 ## Acknowledgements
 
-We thank Guilhem Niot and Sunghyeon Jo for their analyses of earlier versions. Niot's
-key-recovery attacks ([ePrint 2026/1386](https://eprint.iacr.org/2026/1386)) target the first
-design; from arXiv v4 on, key generation and nonce handling no longer publish the invertible
-values those attacks use, and the remaining leakage is covered by the assumption and the per-key
-signature cap listed under [Limits](#limits). Jo reported a cross-group nonce-reuse attack on v4,
-closed in v5 by binding each preprocessed entry to one signing group. The project history is on
+We thank Guilhem Niot and Sunghyeon Jo for their analyses of earlier versions. Niot's note
+([ePrint 2026/1386](https://eprint.iacr.org/2026/1386)) analysed arXiv v1-v2: its two
+key-recovery attacks exploit Feldman commitments, which v4 removed, and the leakage on `s2` it
+identifies is bounded by the assumption and the per-key signature cap listed under
+[Limits](#limits). Jo reported a cross-group nonce-reuse attack on v4, which v5 closed by binding
+each preprocessed entry to one signing group. The project history is on
 [talus-pqc.org](https://talus-pqc.org/#updates).
 
 ## Citation
