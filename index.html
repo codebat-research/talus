@@ -48,10 +48,6 @@ li{margin:4px 0}
 .updates li{display:grid;grid-template-columns:118px 1fr;gap:16px;padding:7px 0;border-bottom:1px solid var(--rule)}
 .updates li:last-child{border-bottom:0}
 .updates time{color:var(--muted);font-variant-numeric:tabular-nums}
-.tbl{overflow-x:auto;margin:6px 0 10px}
-table{border-collapse:collapse;width:100%;font-size:15.5px;font-variant-numeric:tabular-nums}
-th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
-th{font-weight:600;color:var(--ink);font-size:14px}
 code{font:14px ui-monospace,Consolas,monospace}
 pre{background:var(--tint);padding:14px 16px;border-radius:4px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;color:var(--ink);margin:0 0 16px}
 footer{margin-top:56px;padding:22px 0 40px;border-top:1px solid var(--rule);font-size:15px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
@@ -130,7 +126,7 @@ footer a{color:inherit}
     <figcaption><b>Figure 1.</b> Any three of five key holders produce one ordinary ML-DSA signature. The other two take no part. The result is checked with an unmodified FIPS 204 verifier, which needs no knowledge of the parties.</figcaption>
   </figure>
   <h2>Security status</h2>
-  <p>TALUS is a research prototype, and the code has not been audited. Do not use it to protect real keys. Its security rests on Module-LWE and SelfTargetMSIS, the assumptions of ML-DSA itself, plus one additional assumption: that the small amount of information each signature reveals about the secret key&rsquo;s error vector stays harmless up to a fixed number of signatures. Each key therefore has a signature cap and must be rotated before reaching it. Signatures are valid under FIPS 204 but are not distributed exactly like those of a single FIPS 204 signer. The prototype implements several multi-party steps with honest-but-curious security only, and an aborted run does not identify the misbehaving party. The <a href="https://github.com/codebat-research/talus#limits">README</a> lists exactly what is simulated or test-only.</p>
+  <p>TALUS is a research prototype and has not been audited. Its security rests on the assumptions behind ML-DSA plus one additional, explicitly stated assumption, and each key has a fixed signature budget after which it is rotated. The <a href="https://github.com/codebat-research/talus#limits">README</a> lists what the prototype implements in full and what it simulates.</p>
 </section>
 
 <section id="papers">
@@ -148,16 +144,7 @@ footer a{color:inherit}
 <pre>git clone https://github.com/codebat-research/talus
 cd talus
 cargo run --release --example quickstart</pre>
-  <p>Measured with that command (<code>--iter 5</code>, 3-of-5 committee, one process, no network) on an AMD Ryzen 7 7800X3D with three worker threads:</p>
-  <div class="tbl"><table>
-    <thead><tr><th>Parameter set</th><th>Public key</th><th>Signature</th><th>One preprocessing run</th><th>Runs per signature</th><th>Online rounds 1&ndash;2</th></tr></thead>
-    <tbody>
-      <tr><td>ML-DSA-44</td><td>1312 B</td><td>2420 B</td><td>6.8 s</td><td>3.0</td><td>0.3 ms</td></tr>
-      <tr><td>ML-DSA-65</td><td>1952 B</td><td>3309 B</td><td>9.9 s</td><td>3.2</td><td>0.5 ms</td></tr>
-      <tr><td>ML-DSA-87</td><td>2592 B</td><td>4627 B</td><td>13.5 s</td><td>2.4</td><td>0.7 ms</td></tr>
-    </tbody>
-  </table></div>
-  <p class="note">All parties run in one process, so the online time excludes network latency; a real deployment adds two network round trips. In this simulation a failing preprocessing run is decided directly, so only the passing run costs time; in a deployment every run costs the full time shown. &ldquo;Runs per signature&rdquo; is the mean over five signatures; the expected value is about 2.3, 3.2 and 2.6 for the three parameter sets.</p>
+  <p>Online signing takes two rounds, and signatures have the standard ML-DSA sizes (2420, 3309 and 4627 bytes). Measured timings and how to reproduce them are in the <a href="https://github.com/codebat-research/talus#benchmarks">README</a>.</p>
 </section>
 
 <section id="updates">
@@ -165,9 +152,9 @@ cargo run --release --example quickstart</pre>
   <ul class="updates">
     <li><time datetime="2026-12">Dec 2026</time><span>Source code released on <a href="https://github.com/codebat-research/talus">GitHub</a>.</span></li>
     <li><time datetime="2026-08-09">Aug 9, 2026</time><span><a href="https://arxiv.org/abs/2603.22109v5">arXiv v5</a>: preprocessed entries bound to one signing group, closing a nonce-reuse attack reported by Sunghyeon Jo.</span></li>
-    <li><time datetime="2026-07-23">Jul 23, 2026</time><span><a href="https://arxiv.org/abs/2603.22109v4">arXiv v4</a>: redesigned construction with two online rounds. Key generation and nonce handling no longer publish the invertible values that the attacks of ePrint 2026/1386 rely on. The remaining leakage those attacks point to is covered by the explicit assumption and the per-key signature cap.</span></li>
+    <li><time datetime="2026-07-23">Jul 23, 2026</time><span><a href="https://arxiv.org/abs/2603.22109v4">arXiv v4</a>: redesigned construction with two online rounds. It removes the Feldman commitments that both key-recovery attacks of ePrint 2026/1386 exploit; the leakage on s<sub>2</sub> that the same note identifies is bounded by an explicit assumption and a per-key signature cap.</span></li>
     <li><time datetime="2026-07-08">Jul 8, 2026</time><span>Preview talk in the NIST threshold cryptography series.</span></li>
-    <li><time datetime="2026-07">Jul 2026</time><span>Guilhem Niot publishes key-recovery attacks on the first design (<a href="https://eprint.iacr.org/2026/1386">ePrint 2026/1386</a>).</span></li>
+    <li><time datetime="2026-07">Jul 2026</time><span>Guilhem Niot publishes a cryptanalytic note on the first design, arXiv v1&ndash;v2 (<a href="https://eprint.iacr.org/2026/1386">ePrint 2026/1386</a>).</span></li>
     <li><time datetime="2026-03-23">Mar 23, 2026</time><span>First version of TALUS on <a href="https://arxiv.org/abs/2603.22109v1">arXiv</a>.</span></li>
     <li><time datetime="2026-01-28">Jan 28, 2026</time><span>Predecessor paper on <a href="https://arxiv.org/abs/2601.20917">arXiv</a>.</span></li>
     <li><time datetime="2025">2025</time><span>Research begins.</span></li>
