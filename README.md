@@ -1,5 +1,9 @@
 # TALUS: Threshold ML-DSA via Boundary Clearance
 
+[![CI](https://github.com/codebat-research/talus/actions/workflows/ci.yml/badge.svg)](https://github.com/codebat-research/talus/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/codebat-research/talus)](https://github.com/codebat-research/talus/releases)
+
 Rust research prototype of TALUS, a threshold signing protocol for
 [ML-DSA (FIPS 204)](https://csrc.nist.gov/pubs/fips/204/final), the NIST post-quantum signature
 standard.
@@ -280,6 +284,21 @@ passing attempt alone, and the in-process online rounds. All parties run in one 
 these are simulation costs, not networked latencies (see the note under Quick start about
 rejected attempts).
 
+Results of `cargo quickstart --t 3 --n 5 --level L --iter 5` on an AMD Ryzen 7 7800X3D,
+Windows 11, Rust 1.98.1, with three worker threads (`RAYON_NUM_THREADS=3`):
+
+| Level | Public key | Signature | One preprocessing run | Runs per signature (mean of 5) | Online rounds 1-2 (in process) |
+|---|---|---|---|---|---|
+| ML-DSA-44 | 1312 B | 2420 B | 6.8 s | 3.0 | 0.3 ms |
+| ML-DSA-65 | 1952 B | 3309 B | 9.9 s | 3.2 | 0.5 ms |
+| ML-DSA-87 | 2592 B | 4627 B | 13.5 s | 2.4 | 0.7 ms |
+
+Online signing is always two rounds. The online column excludes the network; a deployment adds
+two network round trips. In this simulation a failing preprocessing run is decided directly and
+costs almost nothing, so only the passing run is timed; in a deployment every run costs the full
+time shown. The expected number of runs per signature is about 2.3, 3.2 and 2.6 for the three
+levels (see `scripts/bcc_rate.py`).
+
 **Criterion.** `crates/talus-bench/benches/mpc_bench.rs` benchmarks the same two steps for
 T = 2, 3, 5, 10, 20 with a committee of n = 2T-1 at each level. Select one cell with a filter,
 since every preprocessing iteration takes seconds (the second command below ran for about
@@ -306,6 +325,16 @@ are model rates, not measured protocol acceptance rates. The Rust counterpart is
 
 See [SECURITY.md](SECURITY.md) for how to report a problem.
 
+## Acknowledgements
+
+We thank Guilhem Niot and Sunghyeon Jo for their analyses of earlier versions. Niot's
+key-recovery attacks ([ePrint 2026/1386](https://eprint.iacr.org/2026/1386)) target the first
+design; from arXiv v4 on, key generation and nonce handling no longer publish the invertible
+values those attacks use, and the remaining leakage is covered by the assumption and the per-key
+signature cap listed under [Limits](#limits). Jo reported a cross-group nonce-reuse attack on v4,
+closed in v5 by binding each preprocessed entry to one signing group. The project history is on
+[talus-pqc.org](https://talus-pqc.org/#updates).
+
 ## Citation
 
 ```bibtex
@@ -323,3 +352,6 @@ See [SECURITY.md](SECURITY.md) for how to report a problem.
 
 Copyright 2026 Codebat Technologies Inc. Licensed under the Apache License, Version 2.0; see
 [LICENSE](LICENSE).
+
+Developed at [Codebat Technologies](https://codebat.ai). Project site:
+[talus-pqc.org](https://talus-pqc.org).
