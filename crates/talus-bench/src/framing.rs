@@ -27,7 +27,10 @@ where
 {
     let bytes = bincode::serialize(msg).context("serialize")?;
     let len = u32::try_from(bytes.len()).context("frame too large for u32 length prefix")?;
-    stream.write_all(&len.to_be_bytes()).await.context("write length")?;
+    stream
+        .write_all(&len.to_be_bytes())
+        .await
+        .context("write length")?;
     stream.write_all(&bytes).await.context("write body")?;
     stream.flush().await.context("flush")?;
     Ok(())
@@ -43,7 +46,10 @@ where
     T: DeserializeOwned,
 {
     let mut len_buf = [0u8; 4];
-    stream.read_exact(&mut len_buf).await.context("read length")?;
+    stream
+        .read_exact(&mut len_buf)
+        .await
+        .context("read length")?;
     let len = u32::from_be_bytes(len_buf) as usize;
     if len > MAX_FRAME_LEN {
         anyhow::bail!("frame length {} exceeds maximum {}", len, MAX_FRAME_LEN);

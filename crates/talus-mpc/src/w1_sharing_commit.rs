@@ -60,12 +60,11 @@ pub fn commit_w1_sharing(row_coms: &[[u8; 32]]) -> [u8; 32] {
 /// Round-1 verification: recompute each row commitment from the revealed
 /// `(party_id, row_bytes, opening)` and the aggregate, and compare to `com`.
 /// A single equivocated row (or wrong opening) fails.
-pub fn verify_w1_sharing(
-    revealed: &[(u32, Vec<u8>, [u8; 32])],
-    com: &[u8; 32],
-) -> bool {
-    let row_coms: Vec<[u8; 32]> =
-        revealed.iter().map(|(pid, row, op)| commit_row(*pid, row, op)).collect();
+pub fn verify_w1_sharing(revealed: &[(u32, Vec<u8>, [u8; 32])], com: &[u8; 32]) -> bool {
+    let row_coms: Vec<[u8; 32]> = revealed
+        .iter()
+        .map(|(pid, row, op)| commit_row(*pid, row, op))
+        .collect();
     let recomputed = commit_w1_sharing(&row_coms);
     let mut diff = 0u8;
     for k in 0..32 {
@@ -80,6 +79,7 @@ mod tests {
     use rand::{Rng, SeedableRng};
     use rand_chacha::ChaCha20Rng;
 
+    #[allow(clippy::type_complexity)] // a fixture's tuple, spelt out where it is used
     fn setup(n: usize, seed: u64) -> (Vec<(u32, Vec<u8>, [u8; 32])>, [u8; 32]) {
         let mut rng = ChaCha20Rng::seed_from_u64(seed);
         let mut revealed = Vec::new();
@@ -96,7 +96,10 @@ mod tests {
     #[test]
     fn honest_open_verifies() {
         let (revealed, com) = setup(4, 1);
-        assert!(verify_w1_sharing(&revealed, &com), "honest opening must verify");
+        assert!(
+            verify_w1_sharing(&revealed, &com),
+            "honest opening must verify"
+        );
     }
 
     #[test]
@@ -104,14 +107,20 @@ mod tests {
         let (mut revealed, com) = setup(4, 2);
         // Party 3 tries to open a DIFFERENT share-row than it committed.
         revealed[2].1[0] ^= 0xff;
-        assert!(!verify_w1_sharing(&revealed, &com), "equivocated row must fail");
+        assert!(
+            !verify_w1_sharing(&revealed, &com),
+            "equivocated row must fail"
+        );
     }
 
     #[test]
     fn wrong_opening_is_caught() {
         let (mut revealed, com) = setup(4, 3);
         revealed[1].2[0] ^= 0x01; // reuse a different opening for party 2
-        assert!(!verify_w1_sharing(&revealed, &com), "wrong opening must fail");
+        assert!(
+            !verify_w1_sharing(&revealed, &com),
+            "wrong opening must fail"
+        );
     }
 
     #[test]

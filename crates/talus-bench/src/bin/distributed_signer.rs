@@ -28,8 +28,8 @@ use talus_core::{
 use talus_mpc::{
     blame::{prove_identity, sign_echo, verify_echo},
     keygen::MpcSignerState,
+    legacy_cef::preprocess::MpcPreprocessedNonce,
     nonce_ledger::{q_s_cap, sid_from_commitment, ConsumedLedger, LedgerReject, LedgerStore, Sid},
-    preprocess::MpcPreprocessedNonce,
     sign::{compute_partial_response_mpc, echo_admits, echo_digest},
     w1_commit::verify_w1_opening,
 };
@@ -134,7 +134,12 @@ impl LedgerStore for FileLedgerStore {
 
     fn record(&mut self, sid: &Sid, q_s: u64) -> std::io::Result<()> {
         if self.file.is_none() {
-            self.file = Some(OpenOptions::new().create(true).append(true).open(&self.path)?);
+            self.file = Some(
+                OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&self.path)?,
+            );
         }
         let f = self.file.as_mut().expect("just opened");
         writeln!(f, "{} {}", encode_hex(sid), q_s)?;
@@ -157,7 +162,11 @@ async fn async_main() -> Result<()> {
     let signer: MpcSignerState<Level> =
         bincode::deserialize(&signer_bytes).context("Deserialize signer state")?;
 
-    println!("Signer party_id={} loaded from {}", signer.party_id, cli.state.display());
+    println!(
+        "Signer party_id={} loaded from {}",
+        signer.party_id,
+        cli.state.display()
+    );
 
     let mut nonce_files: Vec<_> = std::fs::read_dir(&cli.nonces)
         .with_context(|| format!("Cannot read nonce dir {}", cli.nonces.display()))?
@@ -183,7 +192,11 @@ async fn async_main() -> Result<()> {
         }
         nonces.push(nonce);
     }
-    println!("Loaded {} nonce(s) from {}", nonces.len(), cli.nonces.display());
+    println!(
+        "Loaded {} nonce(s) from {}",
+        nonces.len(),
+        cli.nonces.display()
+    );
 
     // identity inputs, resolved BEFORE listening. Private mode: own seed + pinned
     // registry; the seed must match this party's entry and the registry must cover the
@@ -211,7 +224,8 @@ async fn async_main() -> Result<()> {
             signer.party_id
         );
         for nonce in &nonces {
-            reg.registry_for(&nonce.signing_set).context("registry does not cover a bound quorum")?;
+            reg.registry_for(&nonce.signing_set)
+                .context("registry does not cover a bound quorum")?;
         }
         (kp, Some(reg))
     };
@@ -221,7 +235,8 @@ async fn async_main() -> Result<()> {
         .with_context(|| format!("Build mTLS server config from {}", cli.certs.display()))?;
     let acceptor = TlsAcceptor::from(tls_config);
 
-    let listener = TcpListener::bind(&cli.listen).await
+    let listener = TcpListener::bind(&cli.listen)
+        .await
         .with_context(|| format!("Cannot bind to {}", cli.listen))?;
     println!("Listening on {} (mTLS) ...", cli.listen);
 
@@ -241,8 +256,15 @@ async fn async_main() -> Result<()> {
         _ => anyhow::bail!("expected Hello handshake before Ready"),
     };
     let proof = prove_identity(&identity, &challenge);
-    send_msg(&mut stream, &SignerMessage::Ready { party_id: signer.party_id, proof })
-        .await.context("send Ready")?;
+    send_msg(
+        &mut stream,
+        &SignerMessage::Ready {
+            party_id: signer.party_id,
+            proof,
+        },
+    )
+    .await
+    .context("send Ready")?;
 
     // state carried from Round 1 (SignRequest) to the echo round (EchoSet).
     struct Pending {
@@ -266,8 +288,15 @@ async fn async_main() -> Result<()> {
     macro_rules! abort {
         ($reason:expr) => {{
             pending = None;
-            send_msg(&mut stream, &SignerMessage::Abort { party_id: pid, reason: $reason.into() })
-                .await.context("send Abort")?;
+            send_msg(
+                &mut stream,
+                &SignerMessage::Abort {
+                    party_id: pid,
+                    reason: $reason.into(),
+                },
+            )
+            .await
+            .context("send Abort")?;
             continue;
         }};
     }
@@ -291,7 +320,11 @@ async fn async_main() -> Result<()> {
             CoordMessage::Hello { .. } => abort!("unexpected Hello after handshake"),
             // ── Round 1: bind the request to THIS signer's own committed nonce, then send
             // this signer's echo digest.
-            CoordMessage::SignRequest { nonce_index, quorum, message } => {
+            CoordMessage::SignRequest {
+                nonce_index,
+                quorum,
+                message,
+            } => {
                 let nonce_idx = nonce_index as usize;
                 if nonce_idx >= nonces.len() {
                     abort!(format!("nonce_index {nonce_idx} out of range"));
@@ -319,9 +352,13 @@ async fn async_main() -> Result<()> {
                         abort!("quorum mismatch: request quorum != nonce's bound quorum S")
                     }
                     Err(LedgerReject::Replay) => abort!("nonce already consumed (reuse)"),
-                    Err(LedgerReject::CapReached) => abort!("signature cap reached; key rotation required"),
+                    Err(LedgerReject::CapReached) => {
+                        abort!("signature cap reached; key rotation required")
+                    }
                     Err(LedgerReject::PersistFailed) => {
-                        abort!("nonce ledger persist failed; refusing to emit z (rollback protection)")
+                        abort!(
+                            "nonce ledger persist failed; refusing to emit z (rollback protection)"
+                        )
                     }
                 }
                 // The signer acts on the plaintext w1 of its OWN per-consumer pool entry (checked
@@ -330,14 +367,20 @@ async fn async_main() -> Result<()> {
                 let w1 = nonces[nonce_idx].w1.clone();
                 let com = nonces[nonce_idx].com_w1;
                 let my_digest = echo_digest::<Level>(&w1, &com, &message);
-                pending = Some(Pending { nonce_idx, w1, message, my_digest });
+                pending = Some(Pending {
+                    nonce_idx,
+                    w1,
+                    message,
+                    my_digest,
+                });
                 let echo = SignedEcho {
                     party_id: pid,
                     digest: my_digest,
                     signature: sign_echo(&identity, &my_digest),
                 };
                 send_msg(&mut stream, &SignerMessage::Echo { echo })
-                    .await.context("send Echo")?;
+                    .await
+                    .context("send Echo")?;
             }
             // ── Echo round: only release z_i if EVERY signer's digest agrees (and
             // this signer's own digest is among them). Catches an equivocating
@@ -362,7 +405,10 @@ async fn async_main() -> Result<()> {
                     .iter()
                     .find(|e| !verify_echo(&registry, e.party_id, &e.digest, &e.signature))
                 {
-                    abort!(format!("echo from party {} failed signature check", e.party_id));
+                    abort!(format!(
+                        "echo from party {} failed signature check",
+                        e.party_id
+                    ));
                 }
                 // Input contract: the relayed set must contain EXACTLY one echo from every
                 // member of this nonce's bound quorum S (no subset, no duplicate, no outsider), so a
@@ -388,8 +434,15 @@ async fn async_main() -> Result<()> {
                 };
                 let z_i = compute_partial_response_mpc::<Level>(&signer, y_i, &c_poly);
                 let z_i_bytes = bincode::serialize(&z_i).context("Serialize z_i")?;
-                send_msg(&mut stream, &SignerMessage::SignResponse { party_id: pid, z_i_bytes })
-                    .await.context("send SignResponse")?;
+                send_msg(
+                    &mut stream,
+                    &SignerMessage::SignResponse {
+                        party_id: pid,
+                        z_i_bytes,
+                    },
+                )
+                .await
+                .context("send SignResponse")?;
             }
         }
     }
@@ -426,12 +479,19 @@ mod tests {
             assert_eq!(ledger.try_consume(&sid, &q3, &q3), Ok(()));
             assert_eq!(ledger.signatures(), 1);
         }
-        assert!(path.exists(), "ledger file must exist on disk after a consume");
+        assert!(
+            path.exists(),
+            "ledger file must exist on disk after a consume"
+        );
 
         // Session 2 ("after a restart"): a fresh store over the same file reloads it.
         let mut restarted =
             ConsumedLedger::with_store(q_s_cap::<Level>(), FileLedgerStore::open(path.clone()));
-        assert_eq!(restarted.signatures(), 1, "counter must resume from disk, not reset");
+        assert_eq!(
+            restarted.signatures(),
+            1,
+            "counter must resume from disk, not reset"
+        );
         assert_eq!(
             restarted.try_consume(&sid, &q3, &q3),
             Err(LedgerReject::Replay),
@@ -492,12 +552,22 @@ mod tests {
         let path = temp_path("crash");
         let _ = std::fs::remove_file(&path);
         let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "--nocapture", "tests::file_ledger_survives_a_real_crash"])
+            .args([
+                "--exact",
+                "--nocapture",
+                "tests::file_ledger_survives_a_real_crash",
+            ])
             .env("TALUS_LEDGER_CRASH_PATH", &path)
             .output()
             .expect("spawn crashing child");
-        assert!(!out.status.success(), "child must have CRASHED (abort), not exited cleanly");
-        assert!(path.exists(), "the fsync'd record must be on disk after the crash");
+        assert!(
+            !out.status.success(),
+            "child must have CRASHED (abort), not exited cleanly"
+        );
+        assert!(
+            path.exists(),
+            "the fsync'd record must be on disk after the crash"
+        );
 
         // Reopen after the crash: the consumed nonce must still be refused.
         let mut ledger =

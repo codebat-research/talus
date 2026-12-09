@@ -950,6 +950,7 @@ dependencies = [
  "rand",
  "rand_chacha",
  "rcgen",
+ "ring",
  "rustls-pemfile",
  "serde",
  "sha3",
@@ -985,6 +986,7 @@ dependencies = [
  "serde",
  "sha3",
  "talus-core",
+ "talus-mpc",
  "zeroize",
 ]
 

@@ -3,7 +3,7 @@
 //!
 //! The CEF's one non-linear gate is the authenticated Beaver AND
 //! ([`talus_mpc::cef_and::authenticated_and`]); every secure comparison
-//! ([`talus_mpc::bitltc::bit_gt`], used by `F_Rand`'s `d = 1[r > 2·eta]` and the
+//! (`talus_mpc::bitltc::bit_gt`, crate-private outside test builds, used by `F_Rand`'s `d = 1[r > 2·eta]` and the
 //! CEF) is a circuit of them. Distributing the AND is exactly: **open `d = x⊕a`
 //! and `e = y⊕b`** (two boolean `F_Open`s over the mesh, honest-majority
 //! consistency check, which aborts on an off-polynomial share) and then recombine locally — `[z] = [c] ⊕ e·[a] ⊕ d·[b] ⊕
@@ -48,12 +48,18 @@ struct WireBit {
 
 impl From<BitShare> for WireBit {
     fn from(s: BitShare) -> Self {
-        WireBit { x: s.x, value: s.value }
+        WireBit {
+            x: s.x,
+            value: s.value,
+        }
     }
 }
 impl From<WireBit> for BitShare {
     fn from(w: WireBit) -> Self {
-        BitShare { x: w.x, value: w.value }
+        BitShare {
+            x: w.x,
+            value: w.value,
+        }
     }
 }
 
@@ -88,7 +94,11 @@ pub fn deal_triples(
                 bshare(cv, threshold, n, rng).map_err(|e| anyhow!("bshare: {e:?}"))?,
             );
             for (j, party) in out.iter_mut().enumerate() {
-                party.push(TripleShare { a: sa[j], b: sb[j], c: sc[j] });
+                party.push(TripleShare {
+                    a: sa[j],
+                    b: sb[j],
+                    c: sc[j],
+                });
             }
         }
         return Ok(out);
@@ -96,7 +106,11 @@ pub fn deal_triples(
     for _ in 0..count {
         let t = gen_and_triple(threshold, n, rng).map_err(|e| anyhow!("gen_and_triple: {e:?}"))?;
         for (j, party) in out.iter_mut().enumerate() {
-            party.push(TripleShare { a: t.a[j], b: t.b[j], c: t.c[j] });
+            party.push(TripleShare {
+                a: t.a[j],
+                b: t.b[j],
+                c: t.c[j],
+            });
         }
     }
     Ok(out)
@@ -123,8 +137,9 @@ pub async fn bit_deal(
 ) -> Result<BTreeMap<PartyId, Vec<BitShare>>> {
     let me = party.my_id();
     // Per peer j, assemble j's `width`-bit share of my value.
-    let mut per_peer: HashMap<PartyId, Vec<BitShare>> =
-        (1..=n as u32).map(|j| (j, Vec::with_capacity(width))).collect();
+    let mut per_peer: HashMap<PartyId, Vec<BitShare>> = (1..=n as u32)
+        .map(|j| (j, Vec::with_capacity(width)))
+        .collect();
     for b in 0..width {
         let bit = ((my_value >> b) & 1) as u8;
         let shares = bshare(bit, threshold, n, rng).map_err(|e| anyhow!("bshare: {e:?}"))?;
@@ -139,8 +154,10 @@ pub async fn bit_deal(
         party.send_to(round, j, &row).await?;
     }
 
-    let inbound: HashMap<PartyId, Vec<WireBit>> =
-        party.recv_from_all(round).await.context("recv bit_deal rows")?;
+    let inbound: HashMap<PartyId, Vec<WireBit>> = party
+        .recv_from_all(round)
+        .await
+        .context("recv bit_deal rows")?;
 
     let mut held: BTreeMap<PartyId, Vec<BitShare>> = BTreeMap::new();
     held.insert(me, per_peer.remove(&me).unwrap());
@@ -204,10 +221,14 @@ pub async fn gen_triple_distributed(
     let pi = gf_mul(a_val, b_val);
     let pi_shares = bshare(pi, threshold, n, rng).map_err(|e| anyhow!("reshare pi: {e:?}"))?;
     for &j in party.peers() {
-        party.send_to(round + 2, j, &WireBit::from(pi_shares[(j - 1) as usize])).await?;
+        party
+            .send_to(round + 2, j, &WireBit::from(pi_shares[(j - 1) as usize]))
+            .await?;
     }
-    let inbound: HashMap<PartyId, WireBit> =
-        party.recv_from_all(round + 2).await.context("recv pi re-shares")?;
+    let inbound: HashMap<PartyId, WireBit> = party
+        .recv_from_all(round + 2)
+        .await
+        .context("recv pi re-shares")?;
     let mut held_pi: HashMap<PartyId, u8> = HashMap::new();
     held_pi.insert(me, pi_shares[(me - 1) as usize].value);
     for (dealer, wb) in inbound {
@@ -223,9 +244,18 @@ pub async fn gen_triple_distributed(
     }
 
     Ok(TripleShare {
-        a: BitShare { x: me as u8, value: a_val },
-        b: BitShare { x: me as u8, value: b_val },
-        c: BitShare { x: me as u8, value: c_val },
+        a: BitShare {
+            x: me as u8,
+            value: a_val,
+        },
+        b: BitShare {
+            x: me as u8,
+            value: b_val,
+        },
+        c: BitShare {
+            x: me as u8,
+            value: c_val,
+        },
     })
 }
 
@@ -296,7 +326,15 @@ pub async fn sample_rho(
         if gti + 3 * l > triples.len() {
             return Err(anyhow!("sample_rho: triple pool exhausted"));
         }
-        let flag_share = bit_gt(party, base + 1, &r_share, alpha - 1, &triples[gti..], threshold).await?;
+        let flag_share = bit_gt(
+            party,
+            base + 1,
+            &r_share,
+            alpha - 1,
+            &triples[gti..],
+            threshold,
+        )
+        .await?;
         gti += 3 * l;
         let flag = open_bit(party, base + 1 + 6 * l as u64, &flag_share, threshold).await?;
         if flag == 0 {
@@ -323,22 +361,38 @@ pub async fn open_bit(
     my_share: &BitShare,
     threshold: usize,
 ) -> Result<u8> {
-    let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("open_bit: own id is not a GF(2^8) point"))?;
-    ensure!(my_share.x == me, "open_bit: own share point != own authenticated id");
+    let me = u8::try_from(party.my_id())
+        .map_err(|_| anyhow!("open_bit: own id is not a GF(2^8) point"))?;
+    ensure!(
+        my_share.x == me,
+        "open_bit: own share point != own authenticated id"
+    );
     party.broadcast(round, &WireBit::from(*my_share)).await?;
     // `recv_from_all` returns exactly the configured peers, keyed by the TLS-authenticated link id
     // (net_mesh: try_take keeps only expected senders; reader_loop drops frames whose `from` != link).
-    let inbound: HashMap<PartyId, WireBit> =
-        party.recv_from_all(round).await.context("recv open_bit shares")?;
-    ensure!(inbound.len() == party.peers().len(), "open_bit: missing peer share");
+    let inbound: HashMap<PartyId, WireBit> = party
+        .recv_from_all(round)
+        .await
+        .context("recv open_bit shares")?;
+    ensure!(
+        inbound.len() == party.peers().len(),
+        "open_bit: missing peer share"
+    );
     let mut all: Vec<BitShare> = Vec::with_capacity(inbound.len() + 1);
     all.push(*my_share);
     for (pid, wb) in inbound {
         // Input contract: the evaluation point is the authenticated sender id (checked
         // u32 -> u8), never the self-declared `WireBit.x`; a mismatch is rejected.
-        let px = u8::try_from(pid).map_err(|_| anyhow!("open_bit: sender id is not a GF(2^8) point"))?;
-        ensure!(wb.x == px, "open_bit: declared point != authenticated sender");
-        all.push(BitShare { x: px, value: wb.value });
+        let px =
+            u8::try_from(pid).map_err(|_| anyhow!("open_bit: sender id is not a GF(2^8) point"))?;
+        ensure!(
+            wb.x == px,
+            "open_bit: declared point != authenticated sender"
+        );
+        all.push(BitShare {
+            x: px,
+            value: wb.value,
+        });
     }
     bopen_bit(&all, threshold).map_err(|e| anyhow!("open_bit: {e:?}"))
 }
@@ -356,22 +410,45 @@ pub async fn open_bits(
     my_shares: &[BitShare],
     threshold: usize,
 ) -> Result<Vec<u8>> {
-    let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("open_bits: own id is not a GF(2^8) point"))?;
-    ensure!(my_shares.iter().all(|s| s.x == me), "open_bits: own share point != own authenticated id");
+    let me = u8::try_from(party.my_id())
+        .map_err(|_| anyhow!("open_bits: own id is not a GF(2^8) point"))?;
+    ensure!(
+        my_shares.iter().all(|s| s.x == me),
+        "open_bits: own share point != own authenticated id"
+    );
     let wire: Vec<WireBit> = my_shares.iter().map(|s| WireBit::from(*s)).collect();
     party.broadcast(round, &wire).await?;
-    let inbound: HashMap<PartyId, Vec<WireBit>> =
-        party.recv_from_all(round).await.context("recv open_bits shares")?;
-    ensure!(inbound.len() == party.peers().len(), "open_bits: missing peer shares");
+    let inbound: HashMap<PartyId, Vec<WireBit>> = party
+        .recv_from_all(round)
+        .await
+        .context("recv open_bits shares")?;
+    ensure!(
+        inbound.len() == party.peers().len(),
+        "open_bits: missing peer shares"
+    );
     let k = my_shares.len();
     // Input contract: exactly k shares per peer, every declared point equal to the
     // authenticated sender id (checked u32 -> u8).
     let mut checked: Vec<Vec<BitShare>> = Vec::with_capacity(inbound.len());
     for (pid, wv) in inbound {
-        let px = u8::try_from(pid).map_err(|_| anyhow!("open_bits: sender id is not a GF(2^8) point"))?;
-        ensure!(wv.len() == k, "open_bits: wrong number of shares from a peer");
-        ensure!(wv.iter().all(|w| w.x == px), "open_bits: declared point != authenticated sender");
-        checked.push(wv.into_iter().map(|w| BitShare { x: px, value: w.value }).collect());
+        let px = u8::try_from(pid)
+            .map_err(|_| anyhow!("open_bits: sender id is not a GF(2^8) point"))?;
+        ensure!(
+            wv.len() == k,
+            "open_bits: wrong number of shares from a peer"
+        );
+        ensure!(
+            wv.iter().all(|w| w.x == px),
+            "open_bits: declared point != authenticated sender"
+        );
+        checked.push(
+            wv.into_iter()
+                .map(|w| BitShare {
+                    x: px,
+                    value: w.value,
+                })
+                .collect(),
+        );
     }
     let mut out = Vec::with_capacity(k);
     for j in 0..k {
@@ -409,8 +486,14 @@ pub async fn authenticated_and(
         y_i.x == me && triple.a.x == me && triple.b.x == me && triple.c.x == me,
         "authenticated_and: operand/triple points not aligned to this party's point"
     );
-    let d_i = BitShare { x: me, value: x_i.value ^ triple.a.value };
-    let e_i = BitShare { x: me, value: y_i.value ^ triple.b.value };
+    let d_i = BitShare {
+        x: me,
+        value: x_i.value ^ triple.a.value,
+    };
+    let e_i = BitShare {
+        x: me,
+        value: y_i.value ^ triple.b.value,
+    };
     // d and e are both ready before either opens, so open them in ONE round/frame
     // instead of two (round+1 is left unused; callers already space ANDs ≥2 apart).
     let de = open_bits(party, round, &[d_i, e_i], threshold).await?;
@@ -448,7 +531,11 @@ pub async fn bit_gt(
 ) -> Result<BitShare> {
     let me = party.my_id() as u8;
     if triples.len() < 3 * x_bits.len() {
-        return Err(anyhow!("bit_gt needs 3·{} triples, got {}", x_bits.len(), triples.len()));
+        return Err(anyhow!(
+            "bit_gt needs 3·{} triples, got {}",
+            x_bits.len(),
+            triples.len()
+        ));
     }
     let c0 = BitShare { x: me, value: 0 };
     let mut gt = BitShare { x: me, value: 0 };
@@ -462,7 +549,14 @@ pub async fn bit_gt(
         // "x_i > b_i" here: x_i when b_i==0, else 0.
         let xi_gt = if bi == 0 { xi } else { c0 };
         // "x_i == b_i": x_i when b_i==1, else NOT x_i (= x_i ⊕ public 1).
-        let xi_eq = if bi == 1 { xi } else { BitShare { x: me, value: xi.value ^ 1 } };
+        let xi_eq = if bi == 1 {
+            xi
+        } else {
+            BitShare {
+                x: me,
+                value: xi.value ^ 1,
+            }
+        };
 
         // gt := gt OR (eq AND xi_gt);  eq := eq AND xi_eq.  (authenticated ANDs)
         let t = authenticated_and(party, r, eq, xi_gt, &triples[ti], threshold).await?;
@@ -472,12 +566,92 @@ pub async fn bit_gt(
         r += 2;
         ti += 1;
         // gt OR t = gt ⊕ t ⊕ (gt ∧ t) — all local after the AND.
-        gt = BitShare { x: me, value: gt.value ^ t.value ^ gt_and_t.value };
+        gt = BitShare {
+            x: me,
+            value: gt.value ^ t.value ^ gt_and_t.value,
+        };
         eq = authenticated_and(party, r, eq, xi_eq, &triples[ti], threshold).await?;
         r += 2;
         ti += 1;
     }
     Ok(gt)
+}
+
+/// TEST-ONLY switch (default OFF; no default flow sets it): when ON, `deal_triples` deals generic GF(2^8) field
+/// triples and `authenticated_and_batch` opens d, e with the CHECKED field opening and recombines with field products.
+/// Typed openings elsewhere (link bits, range/accept flags) are unchanged.
+static FIELD_GATES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_field_gates(on: bool) {
+    FIELD_GATES.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+pub static FIELD_OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static FIELD_NONBIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn field_gates() -> bool {
+    FIELD_GATES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Checked FIELD opening (one mesh round), as `open_bits` but returning arbitrary GF(2^8) values: every peer's share is
+/// bound to its authenticated point, all shares must lie on one degree-(T-1) polynomial; no bit typing.
+pub async fn open_field_values(
+    party: &Party,
+    round: u64,
+    my_shares: &[BitShare],
+    threshold: usize,
+) -> Result<Vec<u8>> {
+    let me = u8::try_from(party.my_id())
+        .map_err(|_| anyhow!("open_field_values: own id is not a GF(2^8) point"))?;
+    ensure!(
+        my_shares.iter().all(|s| s.x == me),
+        "open_field_values: own share point != own authenticated id"
+    );
+    let wire: Vec<WireBit> = my_shares.iter().map(|s| WireBit::from(*s)).collect();
+    party.broadcast(round, &wire).await?;
+    let inbound: HashMap<PartyId, Vec<WireBit>> = party
+        .recv_from_all(round)
+        .await
+        .context("recv open_field_values shares")?;
+    ensure!(
+        inbound.len() == party.peers().len(),
+        "open_field_values: missing peer shares"
+    );
+    let k = my_shares.len();
+    let mut checked: Vec<Vec<BitShare>> = Vec::with_capacity(inbound.len());
+    for (pid, wv) in inbound {
+        let px = u8::try_from(pid)
+            .map_err(|_| anyhow!("open_field_values: sender id is not a GF(2^8) point"))?;
+        ensure!(
+            wv.len() == k,
+            "open_field_values: wrong number of shares from a peer"
+        );
+        ensure!(
+            wv.iter().all(|w| w.x == px),
+            "open_field_values: declared point != authenticated sender"
+        );
+        checked.push(
+            wv.into_iter()
+                .map(|w| BitShare {
+                    x: px,
+                    value: w.value,
+                })
+                .collect(),
+        );
+    }
+    let mut out = Vec::with_capacity(k);
+    for j in 0..k {
+        let mut all: Vec<BitShare> = Vec::with_capacity(checked.len() + 1);
+        all.push(my_shares[j]);
+        for wv in &checked {
+            all.push(wv[j]);
+        }
+        let v = talus_mpc::cef_and::bopen_checked(&all, threshold)
+            .map_err(|e| anyhow!("open_field_values[{j}]: {e:?}"))?;
+        FIELD_OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if v > 1 {
+            FIELD_NONBIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        out.push(v);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -491,6 +665,7 @@ mod tests {
     /// and both values of `a, b` appear. Checked over a real n=5/T=3 TLS mesh; this test
     /// does not establish secrecy or malicious security.
     #[tokio::test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     async fn distributed_triples_are_real_beaver_triples() {
         let (n, t) = (5usize, 3usize);
         let k = 8usize; // triples per party
@@ -504,7 +679,11 @@ mod tests {
                 let mut out = Vec::with_capacity(k);
                 for g in 0..k {
                     let base = 10 + g as u64 * 4; // each triple uses 3 rounds
-                    out.push(gen_triple_distributed(&p, base, t, n, &mut rng).await.expect("triple"));
+                    out.push(
+                        gen_triple_distributed(&p, base, t, n, &mut rng)
+                            .await
+                            .expect("triple"),
+                    );
                 }
                 out
             }));
@@ -525,7 +704,11 @@ mod tests {
             let c = bopen(&c_sh[..t]);
             assert_eq!(c, a & b, "triple {g}: c={c} != a&b (a={a},b={b})");
             // Consistency across ANY threshold subset (over-determined check).
-            assert_eq!(bopen(&c_sh[1..1 + t]), c, "triple {g}: c not degree-(T-1) consistent");
+            assert_eq!(
+                bopen(&c_sh[1..1 + t]),
+                c,
+                "triple {g}: c not degree-(T-1) consistent"
+            );
             match a {
                 0 => saw_a0 = true,
                 _ => saw_a1 = true,
@@ -535,12 +718,16 @@ mod tests {
                 _ => saw_b1 = true,
             }
         }
-        assert!(saw_a0 && saw_a1 && saw_b0 && saw_b1, "a,b not jointly uniform across {k} triples");
+        assert!(
+            saw_a0 && saw_a1 && saw_b0 && saw_b1,
+            "a,b not jointly uniform across {k} triples"
+        );
     }
 
     /// Jointly-sampled `ρ` is uniform on `[0, α)` and no single party knows it —
     /// every opened sample is in range and the samples vary. Real n=5/T=3 mesh.
     #[tokio::test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     async fn networked_rho_sampler_in_range_and_varies() {
         let (n, t) = (5usize, 3usize);
         let alpha = 5u64; // ρ ∈ {0,1,2,3,4}
@@ -560,7 +747,11 @@ mod tests {
                 let mut samples = Vec::with_capacity(k);
                 for g in 0..k {
                     let base = 100 + g as u64 * 4096;
-                    samples.push(sample_rho(&p, base, alpha, t, n, tri, &mut rng).await.expect("rho"));
+                    samples.push(
+                        sample_rho(&p, base, alpha, t, n, tri, &mut rng)
+                            .await
+                            .expect("rho"),
+                    );
                 }
                 samples
             }));
@@ -582,7 +773,10 @@ mod tests {
             assert!(rho < alpha, "sample {g}: ρ={rho} not in [0,{alpha})");
             seen.insert(rho);
         }
-        assert!(seen.len() >= 2, "ρ did not vary across {k} samples (got {seen:?})");
+        assert!(
+            seen.len() >= 2,
+            "ρ did not vary across {k} samples (got {seen:?})"
+        );
     }
 
     /// `gen_triples_distributed` can replace the offline pool functionally: sample ρ
@@ -590,6 +784,7 @@ mod tests {
     /// generated over the mesh — and the opened ρ is still in `[0,α)`. This shows
     /// interchangeability end-to-end, not a security property.
     #[tokio::test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     async fn distributed_triples_feed_sample_rho_zero_pool() {
         let (n, t) = (5usize, 3usize);
         let alpha = 5u64; // ρ ∈ {0,1,2,3,4}
@@ -601,10 +796,13 @@ mod tests {
             tasks.push(tokio::spawn(async move {
                 let mut rng = ChaCha20Rng::seed_from_u64(21_000 + p.my_id() as u64);
                 // NO deal_triples: the whole pool is generated over the mesh.
-                let tri =
-                    gen_triples_distributed(&p, 0, 180, t, n, &mut rng).await.expect("gen triples");
+                let tri = gen_triples_distributed(&p, 0, 180, t, n, &mut rng)
+                    .await
+                    .expect("gen triples");
                 let base = 10_000; // past the triple-gen rounds [0, 4·180)
-                sample_rho(&p, base, alpha, t, n, &tri, &mut rng).await.expect("rho")
+                sample_rho(&p, base, alpha, t, n, &tri, &mut rng)
+                    .await
+                    .expect("rho")
             }));
         }
         let mut per_party: Vec<Vec<BitShare>> = Vec::new();
@@ -629,8 +827,9 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(0xC203 ^ (x << 8) ^ bound);
 
         // Central setup (models the offline pool): bit-share x, deal 3·l triples.
-        let x_bit_shares: Vec<Vec<BitShare>> =
-            (0..l).map(|i| bshare(((x >> i) & 1) as u8, t, n, &mut rng).unwrap()).collect();
+        let x_bit_shares: Vec<Vec<BitShare>> = (0..l)
+            .map(|i| bshare(((x >> i) & 1) as u8, t, n, &mut rng).unwrap())
+            .collect();
         let triples = deal_triples(3 * l, t, n, &mut rng).expect("triples");
 
         let certs = std::env::temp_dir().join(format!("talus_and_{tag}_{}", std::process::id()));
@@ -642,7 +841,9 @@ mod tests {
             let my_bits: Vec<BitShare> = x_bit_shares.iter().map(|sh| sh[idx]).collect();
             let my_triples = triples[idx].clone();
             tasks.push(tokio::spawn(async move {
-                let gt = bit_gt(&p, 0, &my_bits, bound, &my_triples, t).await.expect("bit_gt");
+                let gt = bit_gt(&p, 0, &my_bits, bound, &my_triples, t)
+                    .await
+                    .expect("bit_gt");
                 // Open the result (rounds so far used 0..6l; open on a later tag).
                 open_bit(&p, 1_000, &gt, t).await.expect("open result")
             }));
@@ -653,7 +854,10 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&certs);
         // Every honest party reconstructs the same bit.
-        assert!(bits.iter().all(|&b| b == bits[0]), "parties disagree on bit_gt result");
+        assert!(
+            bits.iter().all(|&b| b == bits[0]),
+            "parties disagree on bit_gt result"
+        );
         bits[0]
     }
 
@@ -673,51 +877,4 @@ mod tests {
         assert_eq!(run_bit_gt(5, 4, 3, "rej_hi").await, 1, "5 > 4 ⇒ reject");
         assert_eq!(run_bit_gt(3, 4, 3, "rej_lo").await, 0, "3 <= 4 ⇒ keep");
     }
-}
-
-/// TEST-ONLY switch (default OFF; no default flow sets it): when ON, `deal_triples` deals generic GF(2^8) field
-/// triples and `authenticated_and_batch` opens d, e with the CHECKED field opening and recombines with field products.
-/// Typed openings elsewhere (link bits, range/accept flags) are unchanged.
-static FIELD_GATES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn set_field_gates(on: bool) {
-    FIELD_GATES.store(on, std::sync::atomic::Ordering::SeqCst);
-}
-pub static FIELD_OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static FIELD_NONBIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub fn field_gates() -> bool {
-    FIELD_GATES.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-/// Checked FIELD opening (one mesh round), as `open_bits` but returning arbitrary GF(2^8) values: every peer's share is
-/// bound to its authenticated point, all shares must lie on one degree-(T-1) polynomial; no bit typing.
-pub async fn open_field_values(party: &Party, round: u64, my_shares: &[BitShare], threshold: usize) -> Result<Vec<u8>> {
-    let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("open_field_values: own id is not a GF(2^8) point"))?;
-    ensure!(my_shares.iter().all(|s| s.x == me), "open_field_values: own share point != own authenticated id");
-    let wire: Vec<WireBit> = my_shares.iter().map(|s| WireBit::from(*s)).collect();
-    party.broadcast(round, &wire).await?;
-    let inbound: HashMap<PartyId, Vec<WireBit>> = party.recv_from_all(round).await.context("recv open_field_values shares")?;
-    ensure!(inbound.len() == party.peers().len(), "open_field_values: missing peer shares");
-    let k = my_shares.len();
-    let mut checked: Vec<Vec<BitShare>> = Vec::with_capacity(inbound.len());
-    for (pid, wv) in inbound {
-        let px = u8::try_from(pid).map_err(|_| anyhow!("open_field_values: sender id is not a GF(2^8) point"))?;
-        ensure!(wv.len() == k, "open_field_values: wrong number of shares from a peer");
-        ensure!(wv.iter().all(|w| w.x == px), "open_field_values: declared point != authenticated sender");
-        checked.push(wv.into_iter().map(|w| BitShare { x: px, value: w.value }).collect());
-    }
-    let mut out = Vec::with_capacity(k);
-    for j in 0..k {
-        let mut all: Vec<BitShare> = Vec::with_capacity(checked.len() + 1);
-        all.push(my_shares[j]);
-        for wv in &checked {
-            all.push(wv[j]);
-        }
-        let v = talus_mpc::cef_and::bopen_checked(&all, threshold).map_err(|e| anyhow!("open_field_values[{j}]: {e:?}"))?;
-        FIELD_OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        if v > 1 {
-            FIELD_NONBIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        out.push(v);
-    }
-    Ok(out)
 }

@@ -5,7 +5,7 @@
 //! trusted-functionality shortcut:
 //!   * linear operations (`add`/`sub`/`scalar_mul`/`add_const`) are sharewise and
 //!     local;
-//!   * [`mul`] is the classic **GRR/BGW honest-majority multiplication**: each
+//!   * `mul` is the classic **GRR/BGW honest-majority multiplication**: each
 //!     party forms the local product of its two shares (a point on the degree-
 //!     `2(T-1)` product polynomial), re-shares it with a fresh degree-`(T-1)`
 //!     polynomial, and the parties take the Lagrange-at-`0` linear combination.
@@ -13,7 +13,7 @@
 //!     no Beaver triples, no oblivious transfer, no modeled `F_Prep`.
 //!
 //! Shares are `Vec<ShamirShare>` carrying every party's share (ids `1..=n` in
-//! order); a full `n`-share vector is required for [`mul`] (the degree-`2(T-1)`
+//! order); a full `n`-share vector is required for `mul` (the degree-`2(T-1)`
 //! product is determined by `n >= 2T-1` points). This is a faithful single-process
 //! reference of the multi-party protocol; putting it on the wire is the distributed
 //! layer, orthogonal to correctness of the protocol implemented here.
@@ -41,9 +41,13 @@ fn qsub(a: u32, b: u32) -> u32 {
     ((a as u64 + Q as u64 - b as u64) % Q as u64) as u32
 }
 
-/// `[[secret]]` — a fresh degree-`(threshold-1)` sharing to `n` parties.
-pub fn share_scalar(secret: u32, threshold: usize, n: usize, rng: ChaCha20Rng) -> Result<Shares> {
-    Ok(ShamirSharing::new(threshold, n, rng)?.share(secret % Q))
+test_pub! {
+    /// `[[secret]]` — a fresh degree-`(threshold-1)` sharing to `n` parties.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn share_scalar(secret: u32, threshold: usize, n: usize, rng: ChaCha20Rng) -> Result<Shares> {
+        Ok(ShamirSharing::new(threshold, n, rng)?.share(secret % Q))
+    }
 }
 
 /// `F_Open([[x]])` — degree-`(T-1)` reconstruction (no over-determined consistency
@@ -73,23 +77,31 @@ pub fn open(x: &[ShamirShare]) -> Result<u32> {
 /// checked.
 pub fn open_checked(shares: &[ShamirShare], threshold: usize) -> Result<u32> {
     if threshold < 1 {
-        return Err(TalusError::InvalidParameter("open_checked: threshold must be >= 1"));
+        return Err(TalusError::InvalidParameter(
+            "open_checked: threshold must be >= 1",
+        ));
     }
     // Validate ids in the FIELD (interpolation is mod Q): reject id % Q == 0 (that is
     // the secret's own point) and ids that collide mod Q (id and id+Q are one point).
     let q = Q as u64;
     let keys: Vec<u64> = shares.iter().map(|s| s.party_id as u64 % q).collect();
-    if keys.iter().any(|&k| k == 0) {
-        return Err(TalusError::InvalidParameter("open_checked: party_id is zero in the field (id % Q == 0)"));
+    if keys.contains(&0) {
+        return Err(TalusError::InvalidParameter(
+            "open_checked: party_id is zero in the field (id % Q == 0)",
+        ));
     }
     let mut sorted = keys.clone();
     sorted.sort_unstable();
     sorted.dedup();
     if sorted.len() != keys.len() {
-        return Err(TalusError::InvalidParameter("open_checked: party_ids collide in the field (id_a == id_b mod Q)"));
+        return Err(TalusError::InvalidParameter(
+            "open_checked: party_ids collide in the field (id_a == id_b mod Q)",
+        ));
     }
     if shares.len() < threshold {
-        return Err(TalusError::InvalidParameter("open_checked: fewer than threshold shares"));
+        return Err(TalusError::InvalidParameter(
+            "open_checked: fewer than threshold shares",
+        ));
     }
     let base = &shares[..threshold];
     for s in shares {
@@ -150,7 +162,10 @@ pub fn add(x: &[ShamirShare], y: &[ShamirShare]) -> Shares {
         .zip(y.iter())
         .map(|(a, b)| {
             debug_assert_eq!(a.party_id, b.party_id);
-            ShamirShare { party_id: a.party_id, value: qadd(a.value, b.value) }
+            ShamirShare {
+                party_id: a.party_id,
+                value: qadd(a.value, b.value),
+            }
         })
         .collect()
 }
@@ -162,7 +177,10 @@ pub fn sub(x: &[ShamirShare], y: &[ShamirShare]) -> Shares {
         .zip(y.iter())
         .map(|(a, b)| {
             debug_assert_eq!(a.party_id, b.party_id);
-            ShamirShare { party_id: a.party_id, value: qsub(a.value, b.value) }
+            ShamirShare {
+                party_id: a.party_id,
+                value: qsub(a.value, b.value),
+            }
         })
         .collect()
 }
@@ -170,7 +188,10 @@ pub fn sub(x: &[ShamirShare], y: &[ShamirShare]) -> Shares {
 /// `k * [[x]]` for a public scalar `k` (sharewise; local).
 pub fn scalar_mul(x: &[ShamirShare], k: u32) -> Shares {
     x.iter()
-        .map(|a| ShamirShare { party_id: a.party_id, value: qmul(a.value, k) })
+        .map(|a| ShamirShare {
+            party_id: a.party_id,
+            value: qmul(a.value, k),
+        })
         .collect()
 }
 
@@ -178,67 +199,85 @@ pub fn scalar_mul(x: &[ShamirShare], k: u32) -> Shares {
 /// degree-`(T-1)` sharing of `x + c`).
 pub fn add_const(x: &[ShamirShare], c: u32) -> Shares {
     x.iter()
-        .map(|a| ShamirShare { party_id: a.party_id, value: qadd(a.value, c) })
+        .map(|a| ShamirShare {
+            party_id: a.party_id,
+            value: qadd(a.value, c),
+        })
         .collect()
 }
 
-/// `[[x*y]]` — one real GRR/BGW honest-majority multiplication.
-///
-/// Requires the FULL `n`-share vectors with `n >= 2*threshold - 1` (the product
-/// polynomial has degree `2(threshold-1)`, determined by `2*threshold-1` points).
-/// Each party `i` re-shares its local product `x_i * y_i`; the result is the
-/// Lagrange-at-`0` combination `[[xy]] = sum_i lambda_i [[x_i y_i]]` over all `n`
-/// party ids. Uses only real Shamir sharing — no triples, no OT.
-pub fn mul(
-    x: &[ShamirShare],
-    y: &[ShamirShare],
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<Shares> {
-    let n = x.len();
-    if y.len() != n {
-        return Err(TalusError::InvalidParameter("mul: share-count mismatch"));
-    }
-    if n + 1 < 2 * threshold {
-        // (n >= 2*threshold - 1 rewritten to avoid a usize underflow at threshold == 0)
-        return Err(TalusError::InvalidParameter(
-            "mul: honest-majority multiplication needs n >= 2*threshold - 1",
-        ));
-    }
-    let ids: Vec<PartyId> = x.iter().map(|s| s.party_id).collect();
+test_pub! {
+    /// `[[x*y]]` — one real GRR/BGW honest-majority multiplication.
+    ///
+    /// Requires the FULL `n`-share vectors with `n >= 2*threshold - 1` (the product
+    /// polynomial has degree `2(threshold-1)`, determined by `2*threshold-1` points).
+    /// Each party `i` re-shares its local product `x_i * y_i`; the result is the
+    /// Lagrange-at-`0` combination `[[xy]] = sum_i lambda_i [[x_i y_i]]` over all `n`
+    /// party ids. Uses only real Shamir sharing — no triples, no OT.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn mul(
+        x: &[ShamirShare],
+        y: &[ShamirShare],
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Shares> {
+        let n = x.len();
+        if y.len() != n {
+            return Err(TalusError::InvalidParameter("mul: share-count mismatch"));
+        }
+        if n + 1 < 2 * threshold {
+            // (n >= 2*threshold - 1 rewritten to avoid a usize underflow at threshold == 0)
+            return Err(TalusError::InvalidParameter(
+                "mul: honest-majority multiplication needs n >= 2*threshold - 1",
+            ));
+        }
+        let ids: Vec<PartyId> = x.iter().map(|s| s.party_id).collect();
 
-    // [[xy]] = sum_i lambda_i(0) * reshare_i(x_i * y_i), Lagrange over all n ids.
-    let mut acc: Shares = ids
-        .iter()
-        .map(|&pid| ShamirShare { party_id: pid, value: 0 })
-        .collect();
-    for (xi, yi) in x.iter().zip(y.iter()) {
-        debug_assert_eq!(xi.party_id, yi.party_id);
-        let p_i = qmul(xi.value, yi.value); // party i's point on the degree-2(t-1) product poly
-        let seed = rng.gen::<u64>();
-        let reshared = ShamirSharing::new(threshold, n, ChaCha20Rng::seed_from_u64(seed))?.share(p_i);
-        let lam = lagrange_coefficient(xi.party_id, &ids)?;
-        acc = add(&acc, &scalar_mul(&reshared, lam));
+        // [[xy]] = sum_i lambda_i(0) * reshare_i(x_i * y_i), Lagrange over all n ids.
+        let mut acc: Shares = ids
+            .iter()
+            .map(|&pid| ShamirShare {
+                party_id: pid,
+                value: 0,
+            })
+            .collect();
+        for (xi, yi) in x.iter().zip(y.iter()) {
+            debug_assert_eq!(xi.party_id, yi.party_id);
+            let p_i = qmul(xi.value, yi.value); // party i's point on the degree-2(t-1) product poly
+            let seed = rng.gen::<u64>();
+            let reshared =
+                ShamirSharing::new(threshold, n, ChaCha20Rng::seed_from_u64(seed))?.share(p_i);
+            let lam = lagrange_coefficient(xi.party_id, &ids)?;
+            acc = add(&acc, &scalar_mul(&reshared, lam));
+        }
+        Ok(acc)
     }
-    Ok(acc)
 }
 
-/// A fresh degree-`(threshold-1)` sharing of a uniformly random `Z_q` value,
-/// produced jointly (each party contributes; no single party learns the value).
-///
-/// Real construction: every party VSS-deals a uniform `r_h`; `[[r]] = sum_h [[r_h]]`.
-/// The sum of `n` uniform values is uniform, and no party sees `r` (only shares).
-pub fn rand_shared(threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<Shares> {
-    let mut acc: Shares = (1..=n as u32)
-        .map(|pid| ShamirShare { party_id: pid, value: 0 })
-        .collect();
-    for _ in 0..n {
-        let r_h = rand_mod_q(rng);
-        let seed = rng.gen::<u64>();
-        let sh = ShamirSharing::new(threshold, n, ChaCha20Rng::seed_from_u64(seed))?.share(r_h);
-        acc = add(&acc, &sh);
+test_pub! {
+    /// A fresh degree-`(threshold-1)` sharing of a uniformly random `Z_q` value,
+    /// produced jointly (each party contributes; no single party learns the value).
+    ///
+    /// Real construction: every party VSS-deals a uniform `r_h`; `[[r]] = sum_h [[r_h]]`.
+    /// The sum of `n` uniform values is uniform, and no party sees `r` (only shares).
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn rand_shared(threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<Shares> {
+        let mut acc: Shares = (1..=n as u32)
+            .map(|pid| ShamirShare {
+                party_id: pid,
+                value: 0,
+            })
+            .collect();
+        for _ in 0..n {
+            let r_h = rand_mod_q(rng);
+            let seed = rng.gen::<u64>();
+            let sh = ShamirSharing::new(threshold, n, ChaCha20Rng::seed_from_u64(seed))?.share(r_h);
+            acc = add(&acc, &sh);
+        }
+        Ok(acc)
     }
-    Ok(acc)
 }
 
 #[cfg(test)]
@@ -255,14 +294,26 @@ mod tests {
         let y = share_scalar(67890, 3, 5, ChaCha20Rng::seed_from_u64(2)).unwrap();
         assert_eq!(open(&subset(&add(&x, &y), 3)).unwrap(), qadd(12345, 67890));
         assert_eq!(open(&subset(&sub(&x, &y), 3)).unwrap(), qsub(12345, 67890));
-        assert_eq!(open(&subset(&scalar_mul(&x, 7), 3)).unwrap(), qmul(12345, 7));
-        assert_eq!(open(&subset(&add_const(&x, 42), 3)).unwrap(), qadd(12345, 42));
+        assert_eq!(
+            open(&subset(&scalar_mul(&x, 7), 3)).unwrap(),
+            qmul(12345, 7)
+        );
+        assert_eq!(
+            open(&subset(&add_const(&x, 42), 3)).unwrap(),
+            qadd(12345, 42)
+        );
     }
 
     #[test]
     fn grr_mul_reconstructs_product() {
         let mut rng = ChaCha20Rng::seed_from_u64(2);
-        for (xv, yv) in [(3u32, 4u32), (12345, 67890), (Q - 1, 2), (0, 999), (Q - 1, Q - 1)] {
+        for (xv, yv) in [
+            (3u32, 4u32),
+            (12345, 67890),
+            (Q - 1, 2),
+            (0, 999),
+            (Q - 1, Q - 1),
+        ] {
             let x = share_scalar(xv, 3, 5, ChaCha20Rng::seed_from_u64(xv as u64 + 100)).unwrap();
             let y = share_scalar(yv, 3, 5, ChaCha20Rng::seed_from_u64(yv as u64 + 200)).unwrap();
             let xy = mul(&x, &y, 3, &mut rng).unwrap();
@@ -290,7 +341,11 @@ mod tests {
         let v1 = open(&subset(&r, 3)).unwrap();
         // Same sharing reconstructs identically from a different subset.
         let alt: Vec<_> = vec![r[1].clone(), r[3].clone(), r[4].clone()];
-        assert_eq!(v1, open(&alt).unwrap(), "rand_shared not a consistent sharing");
+        assert_eq!(
+            v1,
+            open(&alt).unwrap(),
+            "rand_shared not a consistent sharing"
+        );
     }
 
     #[test]
@@ -298,14 +353,21 @@ mod tests {
         let v = 314_159u32;
         let (t, n) = (2usize, 5usize); // n = 5 >= 2T-1 = 3: redundancy to detect a tamper
         let good = share_scalar(v, t, n, ChaCha20Rng::seed_from_u64(1)).unwrap();
-        assert_eq!(open_checked(&good, t).unwrap(), v % Q, "consistent open must return the value");
+        assert_eq!(
+            open_checked(&good, t).unwrap(),
+            v % Q,
+            "consistent open must return the value"
+        );
 
         // Tamper a share INSIDE the first `threshold` (the base): must abort, not
         // silently return a wrong value.
         let mut in_base = good.clone();
         in_base[0].value = qadd(in_base[0].value, 1);
         assert!(
-            matches!(open_checked(&in_base, t), Err(TalusError::InconsistentShares(_))),
+            matches!(
+                open_checked(&in_base, t),
+                Err(TalusError::InconsistentShares(_))
+            ),
             "tamper inside the base must abort"
         );
 
@@ -313,7 +375,10 @@ mod tests {
         let mut outside = good.clone();
         outside[3].value = qadd(outside[3].value, 1);
         assert!(
-            matches!(open_checked(&outside, t), Err(TalusError::InconsistentShares(_))),
+            matches!(
+                open_checked(&outside, t),
+                Err(TalusError::InconsistentShares(_))
+            ),
             "tamper outside the base must abort"
         );
     }
@@ -325,14 +390,23 @@ mod tests {
         let good = share_scalar(v, t, n, ChaCha20Rng::seed_from_u64(2)).unwrap();
         // Duplicate id (would double-count silently in a plain reconstruct).
         let dup = vec![good[0].clone(), good[0].clone(), good[1].clone()];
-        assert!(matches!(open_checked(&dup, t), Err(TalusError::InvalidParameter(_))));
+        assert!(matches!(
+            open_checked(&dup, t),
+            Err(TalusError::InvalidParameter(_))
+        ));
         // Missing pieces: fewer than `threshold` shares.
         let short = vec![good[0].clone()];
-        assert!(matches!(open_checked(&short, t), Err(TalusError::InvalidParameter(_))));
+        assert!(matches!(
+            open_checked(&short, t),
+            Err(TalusError::InvalidParameter(_))
+        ));
         // Zero party id (the secret's own evaluation point) is not a share.
         let mut z = good.clone();
         z[0].party_id = 0;
-        assert!(matches!(open_checked(&z, t), Err(TalusError::InvalidParameter(_))));
+        assert!(matches!(
+            open_checked(&z, t),
+            Err(TalusError::InvalidParameter(_))
+        ));
     }
 
     #[test]
@@ -343,14 +417,20 @@ mod tests {
         let mut zero_field = good.clone();
         zero_field[0].party_id = Q;
         assert!(
-            matches!(open_checked(&zero_field, 2), Err(TalusError::InvalidParameter(_))),
+            matches!(
+                open_checked(&zero_field, 2),
+                Err(TalusError::InvalidParameter(_))
+            ),
             "id == Q (0 in the field) must be rejected"
         );
         // id and id+Q are the SAME field point (good[0]=1 vs Q+1).
         let mut alias = good.clone();
         alias[1].party_id = Q + 1; // ≡ 1 ≡ good[0].party_id (mod Q)
         assert!(
-            matches!(open_checked(&alias, 2), Err(TalusError::InvalidParameter(_))),
+            matches!(
+                open_checked(&alias, 2),
+                Err(TalusError::InvalidParameter(_))
+            ),
             "ids colliding in the field must be rejected"
         );
     }

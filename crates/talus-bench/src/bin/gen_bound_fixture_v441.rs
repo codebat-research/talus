@@ -1,3 +1,10 @@
+// FROZEN FILE: do not modify.
+// This file reproduces the paper's measurements. Everything below this header is
+// byte-identical to the measured version (commit 0df74b8). The SHA-256 of the whole file
+// and of the code below this header are recorded in tests/frozen_hashes.txt and checked by
+// `cargo test -p talus-bench --test frozen_files` (also run in CI). Put new code next to
+// this file, not in it; see docs/REFACTOR_PLAN.md ("Freeze").
+// ---- end of frozen-file header ----
 //! TEST-ONLY helper: fresh per-party TLS credentials from one fresh
 //! test CA (dual-EKU leaf per party), and BOUND configs for ML-DSA-44 and ML-DSA-65 with their
 //! pins. Writes `<dir>/p<i>/` (PEM files), `<dir>/talus44.toml`, `<dir>/talus65.toml`, `<dir>/pin44.txt`,

@@ -1,0 +1,21 @@
+# cargo-deny configuration (CI job `deny`: `cargo deny check bans licenses sources`).
+# Security advisories are checked by the CI job `audit` (cargo audit).
+
+[graph]
+# Check the dependencies of every feature, the test-only and legacy ones included.
+all-features = true
+
+[licenses]
+# The licenses of the dependency tree (Cargo.lock), each accepted for an Apache-2.0 project;
+# a dependency under any other license fails the check.
+allow = ["Apache-2.0", "MIT", "ISC", "BSD-3-Clause", "Unicode-3.0"]
+confidence-threshold = 0.8
+
+[bans]
+# Two versions of one crate are reported, not refused.
+multiple-versions = "warn"
+
+[sources]
+# Only crates.io; no other registry and no git dependency.
+unknown-registry = "deny"
+unknown-git = "deny"

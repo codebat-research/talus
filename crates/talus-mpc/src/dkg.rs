@@ -61,6 +61,7 @@ impl std::fmt::Debug for PartyShare {
 /// `(threshold-1)` polynomial (constant term = the secret coefficient), evaluated
 /// at party ids `1..=n`. This is the sharing `F_Rand` hands out and the form the
 /// GEN protocol keeps for `[[s]]`, `[[e]]`.
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 pub fn share_coeffs(
     secret: &[[u32; N]],
     threshold: usize,
@@ -97,7 +98,7 @@ pub fn share_coeffs(
 fn check_ids_field(shares: &[PartyShare], ctx: &'static str) -> Result<()> {
     let q = Q as u64;
     let mut keys: Vec<u64> = shares.iter().map(|s| s.party_id as u64 % q).collect();
-    if keys.iter().any(|&k| k == 0) {
+    if keys.contains(&0) {
         return Err(TalusError::InvalidParameter(ctx));
     }
     let len = keys.len();
@@ -112,6 +113,7 @@ fn check_ids_field(shares: &[PartyShare], ctx: &'static str) -> Result<()> {
 /// `F_Open` (no consistency check): reconstruct the coefficient vector from a set of
 /// shares by degree-`(T-1)` Lagrange interpolation at `0`. The caller must pass a
 /// consistent set; use [`open_coeffs_checked`] to detect a corrupt share.
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 pub fn open_coeffs(shares: &[PartyShare]) -> Result<Vec<[u32; N]>> {
     if shares.is_empty() {
         return Err(TalusError::InvalidParameter("open_coeffs: no shares"));
@@ -157,7 +159,7 @@ fn share_on_poly(base: &[PartyShare], candidate: &[[u32; N]], s: &PartyShare) ->
     }
     let mut probe: Vec<PartyShare> = base[1..].to_vec();
     probe.push(s.clone());
-    Ok(&open_coeffs(&probe)? == candidate)
+    Ok(open_coeffs(&probe)? == candidate)
 }
 
 /// `F_Open` with a degree-`(T-1)` consistency check (honest majority; abort on failure). On
@@ -175,10 +177,7 @@ fn share_on_poly(base: &[PartyShare], candidate: &[[u32; N]], s: &PartyShare) ->
 /// but the reported id may be wrong. Identifiable abort at `n = 2T-1` would need per-party
 /// verifiable-share proofs, which are not part of the paper's claims; the protocol aborts
 /// without identification.
-pub fn open_coeffs_checked(
-    shares: &[PartyShare],
-    threshold: usize,
-) -> Result<Vec<[u32; N]>> {
+pub fn open_coeffs_checked(shares: &[PartyShare], threshold: usize) -> Result<Vec<[u32; N]>> {
     let n = shares.len();
     if n < threshold || threshold < 1 {
         return Err(TalusError::InvalidParameter(
@@ -187,9 +186,17 @@ pub fn open_coeffs_checked(
     }
     // Input contract: over the WHOLE share set, before any interpolation or the
     // `share_on_poly` duplicate-id shortcut; plus equal dimensions (ragged rows rejected up front).
-    check_ids_field(shares, "open_coeffs_checked: zero or duplicate (mod q) party_id")?;
-    if shares.iter().any(|s| s.polys.len() != shares[0].polys.len()) {
-        return Err(TalusError::InvalidParameter("open_coeffs_checked: ragged shares"));
+    check_ids_field(
+        shares,
+        "open_coeffs_checked: zero or duplicate (mod q) party_id",
+    )?;
+    if shares
+        .iter()
+        .any(|s| s.polys.len() != shares[0].polys.len())
+    {
+        return Err(TalusError::InvalidParameter(
+            "open_coeffs_checked: ragged shares",
+        ));
     }
 
     // Fast path: reconstruct from the first T shares; if every other share is consistent this
@@ -230,7 +237,7 @@ pub fn open_coeffs_checked(
                 agree += 1;
             }
         }
-        if best.as_ref().map_or(true, |(a, _, _)| agree > *a) {
+        if best.as_ref().is_none_or(|(a, _, _)| agree > *a) {
             best = Some((agree, candidate, base));
         }
     }
@@ -312,15 +319,15 @@ mod tests {
         let mut shares = share_coeffs(&secret, 3, 5, rng.clone()).unwrap();
 
         // Honest 4-of-5 reconstructs and passes the consistency check.
-        assert_eq!(
-            open_coeffs_checked(&shares[..4], 3).unwrap(),
-            secret
-        );
+        assert_eq!(open_coeffs_checked(&shares[..4], 3).unwrap(), secret);
 
         // Corrupt one share not in the base triple → must be detected.
         shares[3].polys[0][0] ^= 1;
         let err = open_coeffs_checked(&shares[..4], 3);
-        assert!(matches!(err, Err(TalusError::InconsistentShares(4))), "got {err:?}");
+        assert!(
+            matches!(err, Err(TalusError::InconsistentShares(4))),
+            "got {err:?}"
+        );
     }
 
     /// A corrupt share among the FIRST `threshold` shares must be reported with the CORRUPT
@@ -343,7 +350,12 @@ mod tests {
         );
 
         // The 4 honest shares still reconstruct the true secret via the fast path.
-        let honest = vec![shares[1].clone(), shares[2].clone(), shares[3].clone(), shares[4].clone()];
+        let honest = vec![
+            shares[1].clone(),
+            shares[2].clone(),
+            shares[3].clone(),
+            shares[4].clone(),
+        ];
         assert_eq!(open_coeffs_checked(&honest, 3).unwrap(), secret);
     }
 }

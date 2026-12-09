@@ -8,10 +8,20 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# Seven jobs run in parallel: `test` (build, format, lint, docs, unit and integration tests),
+# `msrv` (build and tests with the minimum supported Rust version, Linux only), `goldens`
+# (library runs and byte-exact goldens), `negative` (the harness negative-test matrix, Linux
+# only), `faults` (the build with the test-only `fault-injection` feature: the library's fault
+# tests and the networked_party fault cases, Linux only), `deny` (licenses, banned crates and
+# sources of the dependency tree, deny.toml) and `audit` (known security advisories of
+# Cargo.lock). Each step has a time limit, and the step limits of a job add up to less than its
+# job limit, so a hung step fails with its own name instead of the whole job timing out.
+
 jobs:
   test:
-    name: ${{ matrix.os }}
+    name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Step limits: 10 + 5 + 20 + 10 + 20 + 5 + 5 + 30 = 105 min; expected total 30-45 min.
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -23,23 +33,228 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      # Most existing files are not rustfmt-formatted yet (see CONTRIBUTING.md), so the
-      # format check is reported but does not fail the job.
-      - name: rustfmt (informational)
-        run: cargo fmt --all -- --check
-        continue-on-error: true
-      # Clippy findings are reported as warnings; only errors fail the job.
+      # The paper's measured binaries must stay byte-identical (tests/frozen_hashes.txt).
+      # Fast; runs first so an edit fails the job early.
+      - name: frozen paper binaries (SHA-256)
+        timeout-minutes: 10
+        run: cargo test --release --locked -p talus-bench --test frozen_files
+      # Every file except the frozen files and the verbatim frozen copies is rustfmt-formatted
+      # (scripts/fmt.sh; `cargo fmt` would also touch the frozen files).
+      - name: rustfmt
+        timeout-minutes: 5
+        shell: bash
+        run: bash scripts/fmt.sh --check
+      # No clippy warning outside the frozen binaries e2e_v651_tags and e2e_v651_latency, which
+      # cannot be edited; their warnings are reported but do not fail the job.
       - name: clippy
-        run: cargo clippy --workspace --release --locked
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -eu
+          cargo clippy --workspace --release --locked --all-targets
+          # the same run again (cached) as JSON: the file of every warning's primary span
+          cargo clippy --workspace --release --locked --all-targets --message-format json > clippy.json
+          jq -r 'select(.reason == "compiler-message") | .message | select(.level == "warning" or .level == "error") | (.spans[] | select(.is_primary) | .file_name)' clippy.json | sort -u > clippy_files.txt
+          if grep -v 'e2e_v651_' clippy_files.txt; then
+            echo "clippy warnings outside the frozen binaries (files above)" >&2
+            exit 1
+          fi
       # Broken or private intra-doc links fail the job; other rustdoc warnings do not.
       - name: rustdoc
+        timeout-minutes: 10
         run: cargo doc --no-deps --workspace --locked
         env:
           RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links
       - name: build
+        timeout-minutes: 20
         run: cargo build --release --locked
+      # The test-only features (talus-mpc `fault-injection`, `unvalidated-params`,
+      # `test-deterministic`, talus-bench `raw-transcript`, `test-deterministic`) must not be
+      # enabled in the default workspace build. Without `test-deterministic` the library has no
+      # seeded or caller-supplied streams (`Randomness::Seeded`, `RandomStreams`) and
+      # networked_party has no deterministic test profile.
+      - name: production build has no test-only features
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -eu
+          tree=$(cargo tree --locked --workspace -e normal,build,features -i talus-mpc -i talus-bench)
+          if echo "$tree" | grep -E 'feature "(fault-injection|unvalidated-params|raw-transcript|test-deterministic|legacy-cef)"'; then
+            echo "a test-only or legacy feature is enabled in the production build" >&2
+            exit 1
+          fi
       - name: quickstart example
+        timeout-minutes: 5
         run: cargo run --release --locked -p talus-mpc --example quickstart -- --seed 1
       # Release mode: the networked talus-bench tests are very slow in debug builds.
       - name: test
+        timeout-minutes: 30
         run: cargo test --workspace --release --locked
+      # The legacy CEF path (talus_mpc::legacy_cef) and the coordinator/signer demo built on it
+      # exist only with the feature legacy-cef; their tests run here.
+      - name: legacy CEF path (feature legacy-cef)
+        timeout-minutes: 30
+        run: |
+          cargo test --release --locked -p talus-mpc --features legacy-cef
+          cargo test --release --locked -p talus-bench --features legacy-cef --test input_guard --test private_identities --test startup_guards --test distributed_setup
+
+  # License, ban and source checks of the dependency tree with every feature (deny.toml).
+  deny:
+    name: cargo deny (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans licenses sources
+
+  # Known security advisories (RustSec) of the locked dependencies. Vulnerabilities fail the
+  # job; unmaintained or yanked crates are reported as warnings.
+  audit:
+    name: cargo audit (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install cargo-audit
+        timeout-minutes: 20
+        run: cargo install cargo-audit --locked
+      - name: cargo audit
+        timeout-minutes: 5
+        run: cargo audit
+
+  # The minimum supported Rust version, `rust-version = "1.88"` in Cargo.toml (`<[T]>::as_chunks`
+  # is stable since 1.88). RUSTUP_TOOLCHAIN overrides rust-toolchain.toml (channel `stable`), so
+  # every cargo call of this job runs on 1.88; the first step checks that it does.
+  msrv:
+    name: msrv (Rust 1.88, ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Step limits: 5 + 30 + 40 = 75 min; expected total 30-45 min.
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: "1.88"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+      - name: toolchain is 1.88
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -eu
+          rustc --version
+          rustc --version | grep -q '^rustc 1\.88\.'
+      - name: build
+        timeout-minutes: 30
+        run: cargo build --release --locked
+      - name: test
+        timeout-minutes: 40
+        run: cargo test --workspace --release --locked
+
+  goldens:
+    name: goldens (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Step limits: 10 + 20 + 40 = 70 min; expected total 15-25 min.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The library's protocol path (talus_mpc::local) at every validated committee, ML-DSA-65 with
+      # n = 2T - 1 for T = 2, 3, 5, 10, through the quick start (T = 10: about 2 min and 2.4 GB);
+      # and a committee the gate does not admit must be refused up front (exit 2).
+      - name: library runs T = 2, 3, 5, 10
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -eu
+          for t in 2 3 5 10; do
+            cargo run --release --locked -p talus-mpc --example quickstart -- --t "$t" --level 65 --seed 1
+          done
+          set +e
+          out=$(cargo run --release --locked -p talus-mpc --example quickstart -- --t 4 --level 65 2>&1)
+          code=$?
+          set -e
+          echo "$out"
+          test "$code" -eq 2
+          echo "$out" | grep -q "refused"
+      # SLOW (about 2 min): byte-exact library goldens, the protocol path in one process at ML-DSA-65,
+      # (n, T) = (3, 2), (5, 3), (9, 5) (tests/golden/library).
+      - name: library goldens (slow)
+        timeout-minutes: 20
+        run: cargo test --release --locked -p talus-mpc --test library_golden -- --ignored --test-threads 1
+      # SLOW: builds talus-bench with the raw-transcript feature (about 10-15 min), then runs the
+      # frozen networked harness on localhost, 3-of-5, ML-DSA-65, compared byte-exactly with
+      # tests/golden/harness_65_3of5 (about 1-2 min). Transient mesh failures (busy or reserved
+      # port, refused connection, timeout) are retried on fresh ports, up to 3 times; each try is
+      # limited to 5 min.
+      - name: networked harness golden, localhost 3-of-5 (slow)
+        timeout-minutes: 40
+        run: cargo test --release --locked -p talus-bench --features raw-transcript --test harness_golden -- --ignored --nocapture --test-threads 1
+        env:
+          TALUS_GOLDEN_RETRIES: "3"
+          TALUS_GOLDEN_TIMEOUT_SECS: "300"
+
+  negative:
+    name: negative matrix (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Step limits: 30 + 30 = 60 min; expected total 15-25 min.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build the harness binaries
+        timeout-minutes: 30
+        run: cargo test --release --locked -p talus-bench --test harness_negative --no-run
+      # SLOW (about 5-8 min): every fault-injection switch of the harness must still be detected
+      # at its recorded stage, and the honest controls must pass (docs/NEGATIVE_TESTS.md). Each
+      # five-party run is limited to 5 min (normal: under 30 s).
+      - name: harness negative-test matrix (slow)
+        timeout-minutes: 30
+        run: cargo test --release --locked -p talus-bench --test harness_negative -- --ignored --nocapture --test-threads 1
+        env:
+          TALUS_NEG_TIMEOUT_SECS: "300"
+
+  faults:
+    name: fault injection (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Step limits: 30 + 20 + 30 = 80 min; expected total 25-40 min.
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Builds talus-mpc with its FaultInjector hooks and the test binary networked_party_faults
+      # (required-features = fault-injection). The default build (job `test`) has neither.
+      - name: build with fault-injection
+        timeout-minutes: 30
+        run: cargo test --release --locked -p talus-mpc -p talus-bench --features talus-bench/fault-injection --no-run
+      # The library's fault tests (unit tests of protocol::*, the injector interface) and the
+      # equivalence tests' fault cases against the frozen code.
+      - name: library fault tests
+        timeout-minutes: 20
+        run: |
+          cargo test --release --locked -p talus-mpc --features fault-injection
+          cargo test --release --locked -p talus-bench --features fault-injection --test bank_equivalence --test nonce_equivalence --test masks_round1_equivalence --test round2_equivalence
+      # SLOW: the networked_party fault cases on localhost (five processes per case), run with
+      # networked_party_faults: the library-only fault points and the cases of the moved steps.
+      - name: networked_party fault cases (slow)
+        timeout-minutes: 30
+        shell: bash
+        run: |
+          set -eu
+          cargo test --release --locked -p talus-bench --features fault-injection --test harness_negative             library_fault_points_are_detected -- --ignored --nocapture --test-threads 1
+          for f in "nq n_" "masked n_" "dp n_" "five " " honest (nonce" "alloc" "chunk" "agg" "q q_" "entry " "req " "r1 "; do
+            TALUS_PARTY_BINARY=networked_party TALUS_NEG_FILTER="$f"               cargo test --release --locked -p talus-bench --features fault-injection --test harness_negative               harness_fault_switches_are_detected -- --ignored --nocapture --test-threads 1
+          done
+        env:
+          TALUS_NEG_TIMEOUT_SECS: "300"

@@ -11,6 +11,7 @@
 //!   4. `t <- F_Open([[t]])` with an honest-majority consistency check (abort on failure, no attribution)
 //!      ([`crate::dkg::open_coeffs_checked`]);
 //!   5. `pk = (rho, t1)`.
+//!
 //! [`dealer_free_keygen`] computes every party's part in one process; its gates are semi-honest. Only
 //! the opening of `t` is consistency-checked. This module
 //! makes no security claim of its own; the README ("Limits") lists the assumptions and the
@@ -85,6 +86,7 @@ impl<P: MlDsaLevel> std::fmt::Debug for MpcSignerState<P> {
 
 /// Run TALUS-MPC dealer-free KeyGen (Protocol 5 GEN). Requires honest majority
 /// (`num_parties >= 2*threshold - 1`), the setting the paper's MPC profile assumes.
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 pub fn dealer_free_keygen<P: MlDsaLevel>(
     threshold: usize,
     num_parties: usize,
@@ -151,12 +153,16 @@ pub fn dealer_free_keygen<P: MlDsaLevel>(
                     row
                 })
                 .collect();
-            PartyShare { party_id: (j + 1) as PartyId, polys }
+            PartyShare {
+                party_id: (j + 1) as PartyId,
+                polys,
+            }
         })
         .collect();
 
     // ── (4) F_Open([[t]]) with an honest-majority consistency check (abort, no attribution). ──
-    let t_raw = open_coeffs_checked(&t_party_shares, threshold).expect("F_Open(t) consistency check");
+    let t_raw =
+        open_coeffs_checked(&t_party_shares, threshold).expect("F_Open(t) consistency check");
     let mut t = P::s2_zero();
     for i in 0..P::K {
         t.poly_mut(i).coeffs = t_raw[i];
@@ -172,7 +178,12 @@ pub fn dealer_free_keygen<P: MlDsaLevel>(
             t0.poly_mut(i).coeffs[c] = lo;
         }
     }
-    let pk = ThresholdPublicKey::<P> { rho, t: t.clone(), t1, t0 };
+    let pk = ThresholdPublicKey::<P> {
+        rho,
+        t: t.clone(),
+        t1,
+        t0,
+    };
 
     let signer_states: Vec<MpcSignerState<P>> = (0..num_parties)
         .map(|j| MpcSignerState {
@@ -182,7 +193,11 @@ pub fn dealer_free_keygen<P: MlDsaLevel>(
             pk: pk.clone(),
         })
         .collect();
-    let coordinator = MpcCoordinatorState::<P> { pk, threshold, num_parties };
+    let coordinator = MpcCoordinatorState::<P> {
+        pk,
+        threshold,
+        num_parties,
+    };
 
     (coordinator, signer_states)
 }

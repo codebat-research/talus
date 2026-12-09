@@ -29,9 +29,14 @@ fn distributed_setup_five_processes_over_tls() {
     // ── the ONE unified config, shared by every node (id supplied per-node) ──
     let mut toml = String::new();
     toml.push_str("[committee]\n");
-    toml.push_str(&format!("parties = {n}\nthreshold = {t}\nlevel = \"ML-DSA-44\"\n"));
+    toml.push_str(&format!(
+        "parties = {n}\nthreshold = {t}\nlevel = \"ML-DSA-44\"\n"
+    ));
     for k in 1..=n {
-        toml.push_str(&format!("[[peers]]\nid = {k}\naddr = \"127.0.0.1:{}\"\n", port_base + k as u16));
+        toml.push_str(&format!(
+            "[[peers]]\nid = {k}\naddr = \"127.0.0.1:{}\"\n",
+            port_base + k as u16
+        ));
     }
     toml.push_str("[tls]\n");
     // TOML literal (single-quoted) string: takes the path verbatim, so Windows
@@ -46,10 +51,14 @@ fn distributed_setup_five_processes_over_tls() {
     for id in 1..=n {
         let child = Command::new(bin)
             .args([
-                "--config", config.to_str().unwrap(),
-                "--id", &id.to_string(),
-                "--coords", "1",
-                "--seed", "777",
+                "--config",
+                config.to_str().unwrap(),
+                "--id",
+                &id.to_string(),
+                "--coords",
+                "1",
+                "--seed",
+                "777",
                 "--test-identities",
             ])
             .stdout(Stdio::piped())
@@ -64,7 +73,10 @@ fn distributed_setup_five_processes_over_tls() {
         let out = child.wait_with_output().expect("wait party");
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success(), "a party exited non-zero.\nstdout: {stdout}\nstderr: {stderr}");
+        assert!(
+            out.status.success(),
+            "a party exited non-zero.\nstdout: {stdout}\nstderr: {stderr}"
+        );
         assert!(stdout.contains(" OK "), "party output missing OK: {stdout}");
         ok += 1;
     }

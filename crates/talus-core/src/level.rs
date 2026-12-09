@@ -30,21 +30,37 @@ pub trait PolyVecOps: Clone + Debug + serde::Serialize + DeserializeOwned + Zero
 macro_rules! impl_polyvec_ops {
     ($sz:literal) => {
         impl PolyVecOps for PolyVec<$sz> {
-            fn zero() -> Self { PolyVec::<$sz>::zero() }
-            fn num_polys(&self) -> usize { $sz }
-            fn poly(&self, i: usize) -> &Poly { &self.polys[i] }
-            fn poly_mut(&mut self, i: usize) -> &mut Poly { &mut self.polys[i] }
+            fn zero() -> Self {
+                PolyVec::<$sz>::zero()
+            }
+            fn num_polys(&self) -> usize {
+                $sz
+            }
+            fn poly(&self, i: usize) -> &Poly {
+                &self.polys[i]
+            }
+            fn poly_mut(&mut self, i: usize) -> &mut Poly {
+                &mut self.polys[i]
+            }
             fn ntt_vec(&self) -> Vec<PolyNtt> {
                 self.polys.iter().map(|p| p.ntt()).collect()
             }
-            fn add(&self, other: &Self) -> Self { PolyVec::<$sz>::add(self, other) }
-            fn sub(&self, other: &Self) -> Self { PolyVec::<$sz>::sub(self, other) }
-            fn check_norm(&self, bound: u32) -> bool { PolyVec::<$sz>::check_norm(self, bound) }
+            fn add(&self, other: &Self) -> Self {
+                PolyVec::<$sz>::add(self, other)
+            }
+            fn sub(&self, other: &Self) -> Self {
+                PolyVec::<$sz>::sub(self, other)
+            }
+            fn check_norm(&self, bound: u32) -> bool {
+                PolyVec::<$sz>::check_norm(self, bound)
+            }
         }
 
         impl Zeroize for PolyVec<$sz> {
             fn zeroize(&mut self) {
-                for p in &mut self.polys { p.zeroize(); }
+                for p in &mut self.polys {
+                    p.zeroize();
+                }
             }
         }
     };
@@ -60,7 +76,9 @@ impl_polyvec_ops!(8);
 // MlDsaLevel trait
 // ═══════════════════════════════════════════════════════════════════════════
 
-pub trait MlDsaLevel: Clone + Debug + serde::Serialize + serde::de::DeserializeOwned + 'static {
+pub trait MlDsaLevel:
+    Clone + Debug + serde::Serialize + serde::de::DeserializeOwned + 'static
+{
     const K: usize;
     const L: usize;
     const ETA: u32;
@@ -83,8 +101,14 @@ pub trait MlDsaLevel: Clone + Debug + serde::Serialize + serde::de::DeserializeO
     type S1Vec: PolyVecOps;
     type S2Vec: PolyVecOps;
     type AMatrix: Clone + Debug;
-    type CTilde: AsRef<[u8]> + AsMut<[u8]> + Clone + Default + PartialEq + Debug
-        + serde::Serialize + serde::de::DeserializeOwned;
+    type CTilde: AsRef<[u8]>
+        + AsMut<[u8]>
+        + Clone
+        + Default
+        + PartialEq
+        + Debug
+        + serde::Serialize
+        + serde::de::DeserializeOwned;
 
     fn s1_zero() -> Self::S1Vec;
     fn s2_zero() -> Self::S2Vec;
@@ -99,7 +123,10 @@ pub trait MlDsaLevel: Clone + Debug + serde::Serialize + serde::de::DeserializeO
 // Generic helpers (internal)
 // ═══════════════════════════════════════════════════════════════════════════
 
-use sha3::{digest::{ExtendableOutput, Update, XofReader}, Shake128, Shake256};
+use sha3::{
+    digest::{ExtendableOutput, Update, XofReader},
+    Shake128, Shake256,
+};
 
 fn expand_a_entry(rho: &[u8; 32], i: u8, j: u8) -> PolyNtt {
     let mut h = Shake128::default();
@@ -112,7 +139,10 @@ fn expand_a_entry(rho: &[u8; 32], i: u8, j: u8) -> PolyNtt {
         let mut buf = [0u8; 3];
         reader.read(&mut buf);
         let val = ((buf[0] as u32) | ((buf[1] as u32) << 8) | ((buf[2] as u32) << 16)) & 0x7FFFFF;
-        if val < Q { coeffs[idx] = val; idx += 1; }
+        if val < Q {
+            coeffs[idx] = val;
+            idx += 1;
+        }
     }
     PolyNtt { coeffs }
 }
@@ -135,12 +165,20 @@ fn rej_bounded_poly(rho_prime: &[u8; 64], counter: u16, eta: u32) -> Poly {
         let z0 = (b & 0x0F) as u32;
         let z1 = (b >> 4) as u32;
         if let Some(c) = coeff_from_half_byte(z0, eta) {
-            poly.coeffs[idx] = if c < 0 { ((c as i64) + Q as i64) as u32 } else { c as u32 };
+            poly.coeffs[idx] = if c < 0 {
+                ((c as i64) + Q as i64) as u32
+            } else {
+                c as u32
+            };
             idx += 1;
         }
         if idx < N {
             if let Some(c) = coeff_from_half_byte(z1, eta) {
-                poly.coeffs[idx] = if c < 0 { ((c as i64) + Q as i64) as u32 } else { c as u32 };
+                poly.coeffs[idx] = if c < 0 {
+                    ((c as i64) + Q as i64) as u32
+                } else {
+                    c as u32
+                };
                 idx += 1;
             }
         }
@@ -152,10 +190,18 @@ fn rej_bounded_poly(rho_prime: &[u8; 64], counter: u16, eta: u32) -> Poly {
 #[inline]
 fn coeff_from_half_byte(b: u32, eta: u32) -> Option<i32> {
     if eta == 2 {
-        if b < 15 { Some(2 - (b % 5) as i32) } else { None }
+        if b < 15 {
+            Some(2 - (b % 5) as i32)
+        } else {
+            None
+        }
     } else {
         // eta == 4
-        if b < 9 { Some(4 - b as i32) } else { None }
+        if b < 9 {
+            Some(4 - b as i32)
+        } else {
+            None
+        }
     }
 }
 
@@ -208,19 +254,27 @@ macro_rules! impl_c_tilde_serde {
         pub struct CTildeArr<const SZ: usize>(pub [u8; SZ]);
 
         impl<const SZ: usize> Default for CTildeArr<SZ> {
-            fn default() -> Self { Self([0u8; SZ]) }
+            fn default() -> Self {
+                Self([0u8; SZ])
+            }
         }
 
         impl<const SZ: usize> PartialEq for CTildeArr<SZ> {
-            fn eq(&self, other: &Self) -> bool { self.0[..] == other.0[..] }
+            fn eq(&self, other: &Self) -> bool {
+                self.0[..] == other.0[..]
+            }
         }
 
         impl<const SZ: usize> AsRef<[u8]> for CTildeArr<SZ> {
-            fn as_ref(&self) -> &[u8] { &self.0 }
+            fn as_ref(&self) -> &[u8] {
+                &self.0
+            }
         }
 
         impl<const SZ: usize> AsMut<[u8]> for CTildeArr<SZ> {
-            fn as_mut(&mut self) -> &mut [u8] { &mut self.0 }
+            fn as_mut(&mut self) -> &mut [u8] {
+                &mut self.0
+            }
         }
 
         impl<const SZ: usize> serde::Serialize for CTildeArr<SZ> {
@@ -233,9 +287,11 @@ macro_rules! impl_c_tilde_serde {
             fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
                 let v: Vec<u8> = Vec::deserialize(d)?;
                 if v.len() != SZ {
-                    return Err(serde::de::Error::custom(
-                        format!("CTildeArr: expected {} bytes, got {}", SZ, v.len())
-                    ));
+                    return Err(serde::de::Error::custom(format!(
+                        "CTildeArr: expected {} bytes, got {}",
+                        SZ,
+                        v.len()
+                    )));
                 }
                 let mut arr = [0u8; SZ];
                 arr.copy_from_slice(&v);
@@ -282,13 +338,17 @@ macro_rules! define_mldsa_level {
             type AMatrix = [[PolyNtt; $l]; $k];
             type CTilde = CTildeArr<$ctilde>;
 
-            fn s1_zero() -> Self::S1Vec { PolyVec::<$l>::zero() }
-            fn s2_zero() -> Self::S2Vec { PolyVec::<$k>::zero() }
+            fn s1_zero() -> Self::S1Vec {
+                PolyVec::<$l>::zero()
+            }
+            fn s2_zero() -> Self::S2Vec {
+                PolyVec::<$k>::zero()
+            }
 
             fn expand_a(rho: &[u8; 32]) -> Self::AMatrix {
-                std::array::from_fn(|i|
+                std::array::from_fn(|i| {
                     std::array::from_fn(|j| expand_a_entry(rho, i as u8, j as u8))
-                )
+                })
             }
 
             fn mat_vec_mul(a: &Self::AMatrix, y: &Self::S1Vec) -> Self::S2Vec {
@@ -302,7 +362,9 @@ macro_rules! define_mldsa_level {
                         }
                     }
                 }
-                PolyVec { polys: std::array::from_fn(|i| w_ntt[i].intt()) }
+                PolyVec {
+                    polys: std::array::from_fn(|i| w_ntt[i].intt()),
+                }
             }
 
             fn expand_s(rho_prime: &[u8; 64]) -> (Self::S1Vec, Self::S2Vec) {
@@ -310,7 +372,11 @@ macro_rules! define_mldsa_level {
                 let mut s2 = Self::s2_zero();
                 for r in 0..($l + $k) {
                     let poly = rej_bounded_poly(rho_prime, r as u16, $eta);
-                    if r < $l { s1.polys[r] = poly; } else { s2.polys[r - $l] = poly; }
+                    if r < $l {
+                        s1.polys[r] = poly;
+                    } else {
+                        s2.polys[r - $l] = poly;
+                    }
                 }
                 (s1, s2)
             }
@@ -331,25 +397,40 @@ macro_rules! define_mldsa_level {
     };
 }
 
-define_mldsa_level!(MlDsa44,
-    K = 4, L = 4,
-    ETA = 2, TAU = 39,
-    GAMMA1 = 1 << 17, GAMMA2 = (Q - 1) / 88,
-    OMEGA = 80, CTILDE = 32
+define_mldsa_level!(
+    MlDsa44,
+    K = 4,
+    L = 4,
+    ETA = 2,
+    TAU = 39,
+    GAMMA1 = 1 << 17,
+    GAMMA2 = (Q - 1) / 88,
+    OMEGA = 80,
+    CTILDE = 32
 );
 
-define_mldsa_level!(MlDsa65,
-    K = 6, L = 5,
-    ETA = 4, TAU = 49,
-    GAMMA1 = 1 << 19, GAMMA2 = (Q - 1) / 32,
-    OMEGA = 55, CTILDE = 48
+define_mldsa_level!(
+    MlDsa65,
+    K = 6,
+    L = 5,
+    ETA = 4,
+    TAU = 49,
+    GAMMA1 = 1 << 19,
+    GAMMA2 = (Q - 1) / 32,
+    OMEGA = 55,
+    CTILDE = 48
 );
 
-define_mldsa_level!(MlDsa87,
-    K = 8, L = 7,
-    ETA = 2, TAU = 60,
-    GAMMA1 = 1 << 19, GAMMA2 = (Q - 1) / 32,
-    OMEGA = 75, CTILDE = 64
+define_mldsa_level!(
+    MlDsa87,
+    K = 8,
+    L = 7,
+    ETA = 2,
+    TAU = 60,
+    GAMMA1 = 1 << 19,
+    GAMMA2 = (Q - 1) / 32,
+    OMEGA = 75,
+    CTILDE = 64
 );
 
 /// Default level for backward compatibility

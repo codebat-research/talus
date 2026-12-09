@@ -2,8 +2,8 @@
 //!
 //! These vectors let a third party replay the distributed protocol
 //! deterministically: from FIXED seeds the TALUS-MPC distributed protocols
-//! (dealer-free KeyGen, edaBit/VSS preprocessing + T-quorum online signing,
-//! consistency-checked open, and HJKY95 proactive refresh) run to FIXED, checked-in
+//! (dealer-free KeyGen, T-quorum signing on the library's protocol path
+//! `talus_mpc::local`, and HJKY95 proactive refresh) run to FIXED, checked-in
 //! golden transcripts. Every run with the same seed produces byte-identical
 //! output; a golden `assert` FAILS the instant a protocol's output drifts, so
 //! these tests are the reproducibility gate for the reference implementation.
@@ -18,24 +18,20 @@
 //!   * `crates/talus-bench/src/bin/cross_check.rs` — T-quorum sign under stock pk.
 //!   * `crates/talus-mpc/tests/refresh.rs` — proactive refresh preserves pk.
 
-use std::collections::HashMap;
-
 use rand::SeedableRng;
 use rand_chacha::ChaCha20Rng;
 use sha3::{Digest, Sha3_256};
 
 use talus_core::{
     level::{MlDsa44, MlDsa65, MlDsa87, MlDsaLevel, PolyVecOps},
-    mldsa::sample_challenge_poly,
     params::N,
-    sharing::PartyId,
-    types::{compute_challenge_hash, ThresholdPublicKey},
+    types::ThresholdPublicKey,
 };
 use talus_mpc::{
     keygen::{dealer_free_keygen, MpcSignerState},
-    preprocess::batch_preprocess_mpc,
+    local::{self, Committee, Key, Request},
+    preprocessing::Randomness,
     refresh_shares,
-    sign::{compute_partial_response_mpc, mpc_online_sign, MpcSignResult},
 };
 
 // ── Fixed protocol parameters (same T=3, N=5 as the rest of the MPC suite) ──
@@ -110,7 +106,11 @@ fn dkg_transcript<P: MlDsaLevel>(seed: u64) -> (String, String, usize) {
     let (coord, signers) = dealer_free_keygen::<P>(THRESHOLD, NUM_PARTIES, &mut rng);
     // Every signer must hold the same pk as the coordinator (broadcast invariant).
     for s in &signers {
-        assert_eq!(coord.pk.to_bytes(), s.pk.to_bytes(), "signer/coord pk mismatch");
+        assert_eq!(
+            coord.pk.to_bytes(),
+            s.pk.to_bytes(),
+            "signer/coord pk mismatch"
+        );
     }
     let pk_len = coord.pk.to_bytes().len();
     (pk_hash(&coord.pk), share_set_fingerprint(&signers), pk_len)
@@ -122,8 +122,14 @@ fn dkg_kat_ml_dsa_44() {
     println!("DKG-44  pk_hash = {pk}");
     println!("DKG-44  share_fp = {fp}");
     assert_eq!(pk_len, 1312, "ML-DSA-44 pkEncode length");
-    assert_eq!(pk, "41c65d36110cfd9b514a159ee77013c9c191762fa27f5cffc7f43c398025b817", "ML-DSA-44 DKG pk transcript drifted");
-    assert_eq!(fp, "33c50c24800c4046923dde0c704ef99d88ff31f75246d972f0ac9e6bd88fca1c", "ML-DSA-44 DKG share-set drifted");
+    assert_eq!(
+        pk, "41c65d36110cfd9b514a159ee77013c9c191762fa27f5cffc7f43c398025b817",
+        "ML-DSA-44 DKG pk transcript drifted"
+    );
+    assert_eq!(
+        fp, "33c50c24800c4046923dde0c704ef99d88ff31f75246d972f0ac9e6bd88fca1c",
+        "ML-DSA-44 DKG share-set drifted"
+    );
 }
 
 #[test]
@@ -132,8 +138,14 @@ fn dkg_kat_ml_dsa_65() {
     println!("DKG-65  pk_hash = {pk}");
     println!("DKG-65  share_fp = {fp}");
     assert_eq!(pk_len, 1952, "ML-DSA-65 pkEncode length");
-    assert_eq!(pk, "fcbebf5e169b891f969e04d8e81b2abfa7d388d7c10b7c0226c5e0acc77668c9", "ML-DSA-65 DKG pk transcript drifted");
-    assert_eq!(fp, "4941fd232ef65b13952fb3472e0930a329fb04a4130cb194da135744aca04818", "ML-DSA-65 DKG share-set drifted");
+    assert_eq!(
+        pk, "fcbebf5e169b891f969e04d8e81b2abfa7d388d7c10b7c0226c5e0acc77668c9",
+        "ML-DSA-65 DKG pk transcript drifted"
+    );
+    assert_eq!(
+        fp, "4941fd232ef65b13952fb3472e0930a329fb04a4130cb194da135744aca04818",
+        "ML-DSA-65 DKG share-set drifted"
+    );
 }
 
 #[test]
@@ -142,8 +154,14 @@ fn dkg_kat_ml_dsa_87() {
     println!("DKG-87  pk_hash = {pk}");
     println!("DKG-87  share_fp = {fp}");
     assert_eq!(pk_len, 2592, "ML-DSA-87 pkEncode length");
-    assert_eq!(pk, "1b2588f5d9cf36151a774605e30b5c8de05b4d38f5f372adcaf34183b27eb338", "ML-DSA-87 DKG pk transcript drifted");
-    assert_eq!(fp, "93f5ad192fb7a2d8b24da1841b83c15955b070f1c011f906c828b57cfce1a146", "ML-DSA-87 DKG share-set drifted");
+    assert_eq!(
+        pk, "1b2588f5d9cf36151a774605e30b5c8de05b4d38f5f372adcaf34183b27eb338",
+        "ML-DSA-87 DKG pk transcript drifted"
+    );
+    assert_eq!(
+        fp, "93f5ad192fb7a2d8b24da1841b83c15955b070f1c011f906c828b57cfce1a146",
+        "ML-DSA-87 DKG share-set drifted"
+    );
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -151,55 +169,56 @@ fn dkg_kat_ml_dsa_87() {
 //    verifying under the stock FIPS 204 verifier.
 // ══════════════════════════════════════════════════════════════════════════
 
+/// Attempts before the KAT gives up (about one in three passes the clearance bit).
+const SIGN_MAX_ATTEMPTS: u64 = 64;
+
 #[test]
-#[ignore = "real on-shares MPC preprocess is minutes/nonce; run on demand \
-            (cargo test -- --ignored) — reference-vector gate, not CI"]
 fn threshold_sign_kat_ml_dsa_65() {
     type L = MlDsa65;
     let mut rng = ChaCha20Rng::seed_from_u64(SIGN_SEED);
     let (coord, signers) = dealer_free_keygen::<L>(THRESHOLD, NUM_PARTIES, &mut rng);
-    let signing_set: Vec<PartyId> = vec![1, 2, 3];
 
     // Pin the key this seed produced (keygen is fast + deterministic).
     let pk_h = pk_hash(&coord.pk);
     println!("SIGN-65 pk_hash  = {pk_h}");
-    assert_eq!(pk_h, "d321dd2eb23585fee3ad27b8163720c0c489f6c05344c6f21779b833cac09ec4", "sign-KAT key drifted");
+    assert_eq!(
+        pk_h, "d321dd2eb23585fee3ad27b8163720c0c489f6c05344c6f21779b833cac09ec4",
+        "sign-KAT key drifted"
+    );
 
-    // Small batch: each nonce is a full real preprocess (~minutes). A handful is
-    // enough to clear BCC + signing rejection and produce one verifying signature.
-    let nonces = batch_preprocess_mpc::<L>(&coord, &signing_set, 8, &mut rng);
-    assert!(!nonces.is_empty(), "no valid nonces produced");
+    // Sign on the library's protocol path: every member's preprocessing, clearance gate, entry
+    // and two online rounds over an in-process network, with randomness derived from the seed.
+    let committee = Committee {
+        parties: NUM_PARTIES,
+        threshold: THRESHOLD,
+    };
+    let key = Key {
+        committee,
+        public_key: coord.pk.clone(),
+        shares: signers,
+    };
+    let randomness = Randomness::Seeded(SIGN_SEED);
+    let request = Request {
+        message: SIGN_MSG,
+        randomness,
+        entry: 0,
+        signing_set: None,
+        max_attempts: SIGN_MAX_ATTEMPTS,
+    };
+    let signed = local::sign(&key, &request)
+        .expect("no successful threshold signature produced for the fixed seed");
 
-    for nonce in &nonces {
-        let c_tilde = compute_challenge_hash::<L>(&nonce.w1, SIGN_MSG, &coord.pk);
-        let c_poly = sample_challenge_poly(c_tilde.as_ref(), L::TAU);
-
-        let mut z_shares: HashMap<PartyId, <L as MlDsaLevel>::S1Vec> = HashMap::new();
-        for &pid in &signing_set {
-            let signer = signers.iter().find(|s| s.party_id == pid).expect("signer present");
-            let y_i = nonce.y_shares.get(&pid).expect("nonce share present");
-            let z_i = compute_partial_response_mpc::<L>(signer, y_i, &c_poly);
-            z_shares.insert(pid, z_i);
-        }
-
-        if let MpcSignResult::Success(sig) = mpc_online_sign::<L>(nonce, SIGN_MSG, &z_shares, &coord)
-        {
-            // Correctness gate: the threshold signature verifies under the STOCK
-            // FIPS-204 verifier and the stock pk. (The byte-exact w1 that feeds this
-            // is separately proven in preprocess::preprocess_one.) The old fixed sig
-            // golden was pinned to the retired PoC nonce law; re-pin by capturing the
-            // hash below on a dedicated `--ignored` run if a byte-exact vector is
-            // wanted for the real-MPC path.
-            assert!(sig.verify(&coord.pk, SIGN_MSG), "threshold sig failed stock verify");
-            let sig_bytes = sig.to_bytes();
-            assert_eq!(sig_bytes.len(), 3309, "ML-DSA-65 sigEncode length");
-            println!("SIGN-65 sig_hash = {}", sha3_256_hex(&sig_bytes));
-            return;
-        }
-    }
-    panic!("no successful threshold signature produced for the fixed seed");
+    // Correctness gate: the threshold signature verifies under the STOCK FIPS-204 verifier and
+    // the stock pk. The signature itself is pinned by the library goldens
+    // (tests/golden/library), which run the same path.
+    assert!(
+        signed.signature.verify(&coord.pk, SIGN_MSG),
+        "threshold sig failed stock verify"
+    );
+    let sig_bytes = signed.signature.to_bytes();
+    assert_eq!(sig_bytes.len(), 3309, "ML-DSA-65 sigEncode length");
+    println!("SIGN-65 sig_hash = {}", sha3_256_hex(&sig_bytes));
 }
-
 
 // ══════════════════════════════════════════════════════════════════════════
 // 4. Refresh KAT — proactive refresh keeps pk byte-identical, rotates shares.
@@ -216,20 +235,38 @@ fn refresh_kat_ml_dsa_65() {
     let fp_before = share_set_fingerprint(&signers);
     println!("REFRESH-65 pk_hash   = {pk_h}");
     println!("REFRESH-65 fp_before = {fp_before}");
-    assert_eq!(pk_h, "26e52bfc31761c4d6fead6fcdbe2270b0df01e3ead4d78dfe0157de496b325a4", "refresh-KAT key drifted");
-    assert_eq!(fp_before, "235dd8fda7455eb9aab28e157319697bfb5dd0bb3823b16e9e382a51b732c552", "refresh-KAT pre-refresh shares drifted");
+    assert_eq!(
+        pk_h, "26e52bfc31761c4d6fead6fcdbe2270b0df01e3ead4d78dfe0157de496b325a4",
+        "refresh-KAT key drifted"
+    );
+    assert_eq!(
+        fp_before, "235dd8fda7455eb9aab28e157319697bfb5dd0bb3823b16e9e382a51b732c552",
+        "refresh-KAT pre-refresh shares drifted"
+    );
 
     refresh_shares::<L>(&mut signers, THRESHOLD, &mut rng).expect("refresh_shares failed");
 
     // pk is BYTE-IDENTICAL (coordinator and every signer copy).
-    assert_eq!(pk_before, coord.pk.to_bytes(), "coordinator pk changed after refresh");
+    assert_eq!(
+        pk_before,
+        coord.pk.to_bytes(),
+        "coordinator pk changed after refresh"
+    );
     for s in &signers {
-        assert_eq!(pk_before, s.pk.to_bytes(), "signer {} pk changed after refresh", s.party_id);
+        assert_eq!(
+            pk_before,
+            s.pk.to_bytes(),
+            "signer {} pk changed after refresh",
+            s.party_id
+        );
     }
 
     // Shares CHANGED, and the refreshed share-set is the FIXED golden.
     let fp_after = share_set_fingerprint(&signers);
     println!("REFRESH-65 fp_after  = {fp_after}");
     assert_ne!(fp_before, fp_after, "refresh did not rotate the shares");
-    assert_eq!(fp_after, "bdba459ec71257582fca5c4fbbba80f48dbbebdfd306f899fc36900a90778fe6", "refresh-KAT refreshed shares drifted");
+    assert_eq!(
+        fp_after, "bdba459ec71257582fca5c4fbbba80f48dbbebdfd306f899fc36900a90778fe6",
+        "refresh-KAT refreshed shares drifted"
+    );
 }

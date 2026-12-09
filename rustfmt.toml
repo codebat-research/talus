@@ -1,1 +1,4 @@
+# Format with scripts/fmt.sh, not `cargo fmt`: the script skips the frozen files
+# (tests/frozen_hashes.txt) and the verbatim copies of frozen code, which must stay
+# byte-identical.
 max_width = 100

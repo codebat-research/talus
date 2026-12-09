@@ -22,7 +22,9 @@ fn reconstruct_s1<P: MlDsaLevel>(signers: &[MpcSignerState<P>], set: &[usize]) -
         .iter()
         .map(|&i| PartyShare {
             party_id: signers[i].party_id,
-            polys: (0..P::L).map(|l| signers[i].s1_share.poly(l).coeffs).collect(),
+            polys: (0..P::L)
+                .map(|l| signers[i].s1_share.poly(l).coeffs)
+                .collect(),
         })
         .collect();
     open_coeffs(&shares).expect("reconstruct s1")
@@ -34,13 +36,16 @@ fn reconstruct_s2<P: MlDsaLevel>(signers: &[MpcSignerState<P>], set: &[usize]) -
         .iter()
         .map(|&i| PartyShare {
             party_id: signers[i].party_id,
-            polys: (0..P::K).map(|k| signers[i].s2_share.poly(k).coeffs).collect(),
+            polys: (0..P::K)
+                .map(|k| signers[i].s2_share.poly(k).coeffs)
+                .collect(),
         })
         .collect();
     open_coeffs(&shares).expect("reconstruct s2")
 }
 
 #[test]
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 fn t_p0_coordinator_holds_no_noise_free_as1() {
     let mut rng = ChaCha20Rng::seed_from_u64(1);
     let (coord, signers) = dealer_free_keygen::<MlDsa65>(3, 5, &mut rng);
@@ -82,6 +87,7 @@ fn t_p0_coordinator_holds_no_noise_free_as1() {
 }
 
 #[test]
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 fn t_p0_dkg_shares_reconstruct_key() {
     let mut rng = ChaCha20Rng::seed_from_u64(2);
     let (coord, signers) = dealer_free_keygen::<MlDsa65>(3, 5, &mut rng);
@@ -103,8 +109,7 @@ fn t_p0_dkg_shares_reconstruct_key() {
     let as1 = MlDsa65::mat_vec_mul(&a, &s1);
     for k in 0..MlDsa65::K {
         for n in 0..N {
-            let recon_t =
-                ((as1.poly(k).coeffs[n] as u64 + s2_a[k][n] as u64) % Q as u64) as u32;
+            let recon_t = ((as1.poly(k).coeffs[n] as u64 + s2_a[k][n] as u64) % Q as u64) as u32;
             assert_eq!(recon_t, coord.pk.t.poly(k).coeffs[n], "A*s1 + s2 != t");
         }
     }

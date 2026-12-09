@@ -13,7 +13,7 @@
 //!     whose pooled shares reconstruct `Σ_h ŷ_h` (its output is not used by Phase B).
 //!   * Phase B — `--coords` networked CEF coordinates
 //!     ([`net_pipeline::preprocess_coord_networked`](talus_bench::net_pipeline::preprocess_coord_networked)): a jointly-sampled mask
-//!     + a shared-`B` open, each self-verified against plaintext `HighBits` of a
+//!     and a shared-`B` open, each self-verified against plaintext `HighBits` of a
 //!     PUBLIC demo fixture.
 //!
 //! Each process then prints its wall-clock + on-wire bytes.
@@ -49,7 +49,10 @@ use talus_core::level::MlDsa44;
 use talus_core::mldsa::decompose;
 
 #[derive(Parser, Debug)]
-#[command(name = "distributed_setup", about = "TALUS networked preprocess across n processes")]
+#[command(
+    name = "distributed_setup",
+    about = "TALUS networked preprocess across n processes"
+)]
 struct Cli {
     /// Unified deployment config (TOML). See `talus_bench::net_config`.
     #[arg(long)]
@@ -91,11 +94,15 @@ async fn async_main() -> Result<()> {
         .map(talus_bench::tls::parse_hex32)
         .transpose()
         .context("--config-sha3")?;
-    let cfg = DeploymentConfig::load_pinned(&cli.config, pinned.as_ref()).context("load deployment config")?;
+    let cfg = DeploymentConfig::load_pinned(&cli.config, pinned.as_ref())
+        .context("load deployment config")?;
     let binding = cfg.cert_binding()?;
     if binding.is_some() {
         ensure!(pinned.is_some(), "a BOUND config requires --config-sha3 (pinned digest from the authenticated provisioning channel)");
-        ensure!(!cli.test_identities, "--test-identities conflicts with a BOUND config");
+        ensure!(
+            !cli.test_identities,
+            "--test-identities conflicts with a BOUND config"
+        );
     } else {
         ensure!(
             cli.test_identities,
@@ -103,7 +110,10 @@ async fn async_main() -> Result<()> {
         );
         eprintln!("WARNING: TEST-ONLY mesh (shared PKI, claimed peer ids); not for deployment");
     }
-    let certs_dir = cli.certs_dir.clone().unwrap_or_else(|| cfg.tls.certs_dir.clone());
+    let certs_dir = cli
+        .certs_dir
+        .clone()
+        .unwrap_or_else(|| cfg.tls.certs_dir.clone());
     let id = cfg.resolved_id(cli.id)?;
     let (n, t) = (cfg.parties(), cfg.threshold());
     ensure!(
@@ -114,7 +124,9 @@ async fn async_main() -> Result<()> {
 
     let addrs = cfg.peer_addrs()?;
     let my_addr: SocketAddr = addrs[&id];
-    let listener = TcpListener::bind(my_addr).await.with_context(|| format!("bind {my_addr}"))?;
+    let listener = TcpListener::bind(my_addr)
+        .await
+        .with_context(|| format!("bind {my_addr}"))?;
 
     let mut party = Party::establish_bound(
         id,
@@ -128,14 +140,20 @@ async fn async_main() -> Result<()> {
     .await
     .context("establish mesh")?;
     party.set_round_timeout(cfg.round_timeout());
-    eprintln!("party {id} mesh up ({} peers, level {})", party.peers().len(), cfg.committee.level);
+    eprintln!(
+        "party {id} mesh up ({} peers, level {})",
+        party.peers().len(),
+        cfg.committee.level
+    );
 
     // ── Phase A: networked nonce-DKG (real distributed phase) ──
     let quorum: Vec<u32> = (1..=t as u32).collect();
     let mut nd_rng = ChaCha20Rng::seed_from_u64(cli.seed ^ 0x1 ^ id as u64);
     let a0_bytes = party.bytes_sent();
     let a0 = Instant::now();
-    let _out = nonce_dkg::<MlDsa44>(&party, 0, &quorum, t, n, &mut nd_rng).await.context("nonce-DKG")?;
+    let _out = nonce_dkg::<MlDsa44>(&party, 0, &quorum, t, n, &mut nd_rng)
+        .await
+        .context("nonce-DKG")?;
     let nonce_bytes = party.bytes_sent() - a0_bytes;
     let nonce_ms = a0.elapsed().as_millis();
 
@@ -155,8 +173,9 @@ async fn async_main() -> Result<()> {
     for c in 0..cli.coords {
         // Deterministic per-h contributions ŵ_h (public in this self-check demo);
         // each party uses only its own (index `idx`) below.
-        let what: Vec<u64> =
-            (0..committee).map(|h| (q / 2) + (h as u64) * 700_003 + (c as u64) * 13).collect();
+        let what: Vec<u64> = (0..committee)
+            .map(|h| (q / 2) + (h as u64) * 700_003 + (c as u64) * 13)
+            .collect();
         let w_sum: u128 = what.iter().map(|&v| v as u128).sum();
         let w1_expected = decompose((w_sum % q as u128) as u32, gamma2 as u32).0 as u64;
 
@@ -165,24 +184,44 @@ async fn async_main() -> Result<()> {
 
         let mut srng = ChaCha20Rng::seed_from_u64(cli.seed.wrapping_add(0xC0FFEE + c as u64));
         let triples = deal_triples(32_000, t, n, &mut srng)?;
-        let mut rng =
-            ChaCha20Rng::seed_from_u64(cli.seed ^ 0x5A5A ^ ((c as u64) << 8) ^ id as u64);
+        let mut rng = ChaCha20Rng::seed_from_u64(cli.seed ^ 0x5A5A ^ ((c as u64) << 8) ^ id as u64);
 
         let round_base = 10_000_000u64 * (c as u64 + 1);
         let w1 = preprocess_coord_networked(
-            &party, round_base, r0, w1h, alpha, q, gamma2, committee, t, &triples[idx], &mut rng,
+            &party,
+            round_base,
+            r0,
+            w1h,
+            alpha,
+            q,
+            gamma2,
+            committee,
+            t,
+            &triples[idx],
+            &mut rng,
         )
         .await
         .with_context(|| format!("networked coord {c}"))?;
         let w1_val = open_int(&party, round_base + 8_000_000, &w1, t).await?;
-        ensure!(w1_val == w1_expected, "coord {c}: w1 {w1_val} != HighBits {w1_expected}");
+        ensure!(
+            w1_val == w1_expected,
+            "coord {c}: w1 {w1_val} != HighBits {w1_expected}"
+        );
     }
     let cef_bytes = party.bytes_sent() - b0;
     let cef_ms = bstart.elapsed().as_millis();
 
     println!(
         "PARTY {} OK  |C|={} T={} coords={}  nonce-DKG={}B/{}ms  CEF={}B/{}ms  total_sent={}B",
-        id, n, t, cli.coords, nonce_bytes, nonce_ms, cef_bytes, cef_ms, party.bytes_sent(),
+        id,
+        n,
+        t,
+        cli.coords,
+        nonce_bytes,
+        nonce_ms,
+        cef_bytes,
+        cef_ms,
+        party.bytes_sent(),
     );
     Ok(())
 }

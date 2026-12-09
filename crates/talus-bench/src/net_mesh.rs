@@ -77,9 +77,13 @@ use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::{TlsAcceptor, TlsConnector, TlsStream};
 
 use talus_core::sharing::PartyId;
+use talus_mpc::transport::{Transport, TransportError};
 
 use crate::framing::{recv_msg, send_msg};
 use crate::tls;
+#[cfg(doc)]
+use crate::transcript::Recording;
+use crate::transcript::Transcript;
 
 /// One-frame handshake the dialer sends after the TLS handshake so the acceptor
 /// learns the dialer's logical `PartyId`.
@@ -121,11 +125,7 @@ impl Inbox {
     /// If every party in `expect` has deposited a frame for `round`, remove and
     /// return them (freeing the round's slot); otherwise leave everything in
     /// place and return `None`.
-    async fn try_take(
-        &self,
-        round: u64,
-        expect: &[PartyId],
-    ) -> Option<HashMap<PartyId, Vec<u8>>> {
+    async fn try_take(&self, round: u64, expect: &[PartyId]) -> Option<HashMap<PartyId, Vec<u8>>> {
         let mut slots = self.slots.lock().await;
         let ready = slots
             .get(&round)
@@ -170,10 +170,17 @@ impl PeerCertBinding {
         let mut owner: HashMap<[u8; 32], PartyId> = HashMap::new();
         for (id, fp) in server_fp.iter().chain(client_fp.iter()) {
             if let Some(prev) = owner.insert(*fp, *id) {
-                ensure!(prev == *id, "certificate fingerprint assigned to parties {prev} and {id}");
+                ensure!(
+                    prev == *id,
+                    "certificate fingerprint assigned to parties {prev} and {id}"
+                );
             }
         }
-        Ok(Self { server_fp, client_fp, owner })
+        Ok(Self {
+            server_fp,
+            client_fp,
+            owner,
+        })
     }
 
     /// The party owning a CLIENT-role leaf with fingerprint `fp`, if any.
@@ -209,9 +216,29 @@ pub struct Party {
     /// current send group as an inclusive round range, and the number of send groups so far.
     send_group: std::sync::Mutex<(u64, u64)>,
     send_groups: AtomicU64,
+    /// TEST instrumentation (opt-in, see [`TRANSCRIPT_ENV`]): per-(round, recipient) digests
+    /// of every payload this party sends through its typed methods (`send_to`, `broadcast`);
+    /// the library's sends through [`Transport`] are recorded by a [`Recording`] wrapper that
+    /// shares it ([`Party::transcript`]). `None` (the default) records nothing.
+    transcript: Option<Transcript>,
 }
 
+pub use crate::transcript::{TRANSCRIPT_ENV, TRANSCRIPT_RAW_ROUNDS_ENV};
+
 impl Party {
+    fn record_sent(&self, round: u64, to: PartyId, payload: &[u8]) {
+        if let Some(t) = &self.transcript {
+            t.record(round, to, payload);
+        }
+    }
+
+    /// The send transcript of this party (shared), if the recorder is on ([`TRANSCRIPT_ENV`]).
+    /// Wrap the party in a [`Recording`] with it so that sends through [`Transport`] are
+    /// recorded in the same transcript.
+    pub fn transcript(&self) -> Option<Transcript> {
+        self.transcript.clone()
+    }
+
     /// TEST: set the synthetic one-way delay per send group (0 = off).
     pub fn set_flight_delay_ms(&self, d: u64) {
         self.flight_delay_ms.store(d, Ordering::Relaxed);
@@ -324,7 +351,8 @@ impl Party {
             );
         }
         let acceptor = TlsAcceptor::from(tls::server_config(certs_dir).context("mesh server cfg")?);
-        let connector = TlsConnector::from(tls::client_config(certs_dir).context("mesh client cfg")?);
+        let connector =
+            TlsConnector::from(tls::client_config(certs_dir).context("mesh client cfg")?);
 
         let num_higher = n - my_id as usize;
         let lowers: Vec<PartyId> = (1..my_id).collect();
@@ -335,7 +363,10 @@ impl Party {
         for _ in 0..num_higher {
             let (tcp, _addr) = listener.accept().await.context("mesh accept")?;
             tcp.set_nodelay(true).ok();
-            let tls = acceptor.accept(tcp).await.context("mesh accept TLS handshake")?;
+            let tls = acceptor
+                .accept(tcp)
+                .await
+                .context("mesh accept TLS handshake")?;
             let owner = match binding {
                 Some(b) => {
                     let leaf = tls
@@ -363,7 +394,11 @@ impl Party {
                     "inbound HelloId {} is not an expected higher peer of party {my_id}",
                     hello.id
                 );
-                ensure!(!links.contains_key(&hello.id), "duplicate inbound link for party {}", hello.id);
+                ensure!(
+                    !links.contains_key(&hello.id),
+                    "duplicate inbound link for party {}",
+                    hello.id
+                );
             }
             links.insert(hello.id, stream);
         }
@@ -408,7 +443,9 @@ impl Party {
                 );
             }
             let mut stream: TlsStream<TcpStream> = tls.into();
-            send_msg(&mut stream, &HelloId { id: my_id }).await.context("send HelloId")?;
+            send_msg(&mut stream, &HelloId { id: my_id })
+                .await
+                .context("send HelloId")?;
             links.insert(j, stream);
         }
 
@@ -438,6 +475,7 @@ impl Party {
             flight_delay_ms: AtomicU64::new(0),
             send_group: std::sync::Mutex::new((u64::MAX, u64::MAX)),
             send_groups: AtomicU64::new(0),
+            transcript: Transcript::from_env(),
         })
     }
 
@@ -464,27 +502,65 @@ impl Party {
     pub async fn send_to<T: Serialize>(&self, round: u64, to: PartyId, msg: &T) -> Result<()> {
         self.flight_gate(round).await;
         let payload = bincode::serialize(msg).context("serialize round payload")?;
-        let frame = MeshFrame { round, from: self.my_id, payload };
-        self.bytes_sent.fetch_add(Self::frame_wire_len(&frame), Ordering::Relaxed);
-        let w = self
-            .writers
-            .get(&to)
-            .with_context(|| format!("no mesh link to party {to}"))?;
-        let mut guard = w.lock().await;
-        send_msg(&mut *guard, &frame).await.with_context(|| format!("send to party {to}"))
+        self.record_sent(round, to, &payload);
+        self.send_payload_to(round, to, payload).await
     }
 
     /// Send `msg` to every peer, tagged with `round`.
     pub async fn broadcast<T: Serialize>(&self, round: u64, msg: &T) -> Result<()> {
         self.flight_gate(round).await;
         let payload = bincode::serialize(msg).context("serialize round payload")?;
-        let frame = MeshFrame { round, from: self.my_id, payload };
+        self.broadcast_payload(round, payload, true)
+            .await
+            .map_err(|(_, e)| e)
+    }
+
+    /// Count and write one already-serialised payload to `to`. The caller has passed the
+    /// flight gate (and recorded the payload, for a typed send).
+    async fn send_payload_to(&self, round: u64, to: PartyId, payload: Vec<u8>) -> Result<()> {
+        let frame = MeshFrame {
+            round,
+            from: self.my_id,
+            payload,
+        };
+        self.bytes_sent
+            .fetch_add(Self::frame_wire_len(&frame), Ordering::Relaxed);
+        let w = self
+            .writers
+            .get(&to)
+            .with_context(|| format!("no mesh link to party {to}"))?;
+        let mut guard = w.lock().await;
+        send_msg(&mut *guard, &frame)
+            .await
+            .with_context(|| format!("send to party {to}"))
+    }
+
+    /// Count and write one already-serialised payload to every peer, in ascending peer order,
+    /// recording it per peer first if `record` (a typed broadcast). The caller has passed the
+    /// flight gate. On a failed write, the error names the peer it failed for.
+    async fn broadcast_payload(
+        &self,
+        round: u64,
+        payload: Vec<u8>,
+        record: bool,
+    ) -> std::result::Result<(), (PartyId, anyhow::Error)> {
+        let frame = MeshFrame {
+            round,
+            from: self.my_id,
+            payload,
+        };
         let wire = Self::frame_wire_len(&frame);
         for pid in &self.peers {
+            if record {
+                self.record_sent(round, *pid, &frame.payload);
+            }
             self.bytes_sent.fetch_add(wire, Ordering::Relaxed);
             let w = self.writers.get(pid).expect("writer for peer");
             let mut guard = w.lock().await;
-            send_msg(&mut *guard, &frame).await.with_context(|| format!("broadcast to {pid}"))?;
+            send_msg(&mut *guard, &frame)
+                .await
+                .with_context(|| format!("broadcast to {pid}"))
+                .map_err(|e| (*pid, e))?;
         }
         Ok(())
     }
@@ -498,33 +574,43 @@ impl Party {
         round: u64,
         expect: &[PartyId],
     ) -> Result<HashMap<PartyId, T>> {
-        match self.round_timeout {
-            None => self.recv_round_unbounded(round, expect).await,
-            Some(d) => tokio::time::timeout(d, self.recv_round_unbounded(round, expect))
-                .await
-                .map_err(|_| {
-                    anyhow::anyhow!("recv_round {round} timed out after {d:?} (peer withholding?)")
-                })?,
+        let raw = self.recv_payloads(round, expect).await?;
+        let mut out = HashMap::with_capacity(raw.len());
+        for (from, bytes) in raw {
+            let v: T = bincode::deserialize(&bytes)
+                .with_context(|| format!("deserialize round {round} from {from}"))?;
+            out.insert(from, v);
         }
+        Ok(out)
     }
 
-    async fn recv_round_unbounded<T: DeserializeOwned>(
+    /// The raw payloads of `round` from every party in `expect`, under the round timeout.
+    async fn recv_payloads(
         &self,
         round: u64,
         expect: &[PartyId],
-    ) -> Result<HashMap<PartyId, T>> {
+    ) -> Result<HashMap<PartyId, Vec<u8>>> {
+        match self.round_timeout {
+            None => Ok(self.recv_payloads_unbounded(round, expect).await),
+            Some(d) => tokio::time::timeout(d, self.recv_payloads_unbounded(round, expect))
+                .await
+                .map_err(|_| {
+                    anyhow::anyhow!("recv_round {round} timed out after {d:?} (peer withholding?)")
+                }),
+        }
+    }
+
+    async fn recv_payloads_unbounded(
+        &self,
+        round: u64,
+        expect: &[PartyId],
+    ) -> HashMap<PartyId, Vec<u8>> {
         loop {
             // Arm the wakeup BEFORE checking so a deposit racing between the
             // check and the await cannot be missed.
             let notified = self.inbox.notify.notified();
             if let Some(raw) = self.inbox.try_take(round, expect).await {
-                let mut out = HashMap::with_capacity(raw.len());
-                for (from, bytes) in raw {
-                    let v: T = bincode::deserialize(&bytes)
-                        .with_context(|| format!("deserialize round {round} from {from}"))?;
-                    out.insert(from, v);
-                }
-                return Ok(out);
+                return raw;
             }
             notified.await;
         }
@@ -540,11 +626,92 @@ impl Party {
     }
 }
 
+/// The mesh as a [`Transport`] for the library's protocol modules.
+///
+/// A payload is sent as the `payload` field of a mesh frame, exactly as the typed methods send
+/// the bincode encoding of their message: a library module that encodes a message the way
+/// bincode does produces the same frames and the same byte counts as the typed call, and,
+/// through a [`Recording`] wrapper sharing [`Party::transcript`], the same transcript lines.
+/// Sends pass through the same flight gate (one send group per round); they are not recorded
+/// here. [`Transport::bytes_sent`] counts framed bytes on the wire,
+/// as [`Party::bytes_sent`] does. Errors map onto [`TransportError`]: an id that is not a
+/// peer is `UnknownPeer`, a failed write is `LinkClosed`, and the party's round timeout is
+/// `Timeout`.
+impl Transport for Party {
+    fn my_id(&self) -> PartyId {
+        self.my_id
+    }
+
+    fn peers(&self) -> &[PartyId] {
+        &self.peers
+    }
+
+    async fn send_to(
+        &self,
+        round: u64,
+        to: PartyId,
+        payload: Vec<u8>,
+    ) -> Result<(), TransportError> {
+        self.check_peers(&[to])?;
+        self.flight_gate(round).await;
+        self.send_payload_to(round, to, payload)
+            .await
+            .map_err(|_| TransportError::LinkClosed { peer: to })
+    }
+
+    async fn broadcast(&self, round: u64, payload: Vec<u8>) -> Result<(), TransportError> {
+        self.flight_gate(round).await;
+        self.broadcast_payload(round, payload, false)
+            .await
+            .map_err(|(peer, _)| TransportError::LinkClosed { peer })
+    }
+
+    fn recv_round(
+        &self,
+        round: u64,
+        from: &[PartyId],
+    ) -> impl std::future::Future<Output = Result<BTreeMap<PartyId, Vec<u8>>, TransportError>> + Send
+    {
+        let from = from.to_vec();
+        async move {
+            self.check_peers(&from)?;
+            let got = self
+                .recv_payloads(round, &from)
+                .await
+                .map_err(|_| TransportError::Timeout { round })?;
+            Ok(got.into_iter().collect())
+        }
+    }
+
+    fn bytes_sent(&self) -> u64 {
+        Party::bytes_sent(self)
+    }
+
+    /// One send group for the rounds `first..=last`, as [`Party::flight_group`]: one entry in
+    /// the send-group count and one synthetic delay.
+    async fn declare_flight(&self, first: u64, last: u64) {
+        self.flight_group(first, last).await;
+    }
+}
+
+impl Party {
+    /// `Err(UnknownPeer)` for the first id in `ids` that is not a peer of this party.
+    fn check_peers(&self, ids: &[PartyId]) -> Result<(), TransportError> {
+        match ids.iter().find(|p| !self.peers.contains(p)) {
+            Some(&p) => Err(TransportError::UnknownPeer(p)),
+            None => Ok(()),
+        }
+    }
+}
+
 impl Drop for Party {
     fn drop(&mut self) {
         // Detach + stop the reader tasks so a dropped Party leaks nothing.
         for h in &self.readers {
             h.abort();
+        }
+        if let Some(t) = &self.transcript {
+            t.write(self.my_id);
         }
     }
 }
@@ -579,7 +746,9 @@ pub async fn connect_local_mesh(n: usize, certs_dir: &std::path::Path) -> Result
     let mut listeners: BTreeMap<PartyId, TcpListener> = BTreeMap::new();
     let mut addrs: BTreeMap<PartyId, SocketAddr> = BTreeMap::new();
     for id in 1..=n as u32 {
-        let l = TcpListener::bind("127.0.0.1:0").await.context("bind mesh listener")?;
+        let l = TcpListener::bind("127.0.0.1:0")
+            .await
+            .context("bind mesh listener")?;
         addrs.insert(id, l.local_addr().context("local addr")?);
         listeners.insert(id, l);
     }
@@ -621,13 +790,25 @@ mod tests {
         // drains), so doing them all first and then receiving is deadlock-free
         // and needs no concurrency primitive in the test.
         for p in &parties {
-            p.broadcast(0u64, &(p.my_id() as u64 * 10)).await.expect("broadcast");
+            p.broadcast(0u64, &(p.my_id() as u64 * 10))
+                .await
+                .expect("broadcast");
         }
         for p in &parties {
             let got: HashMap<PartyId, u64> = p.recv_from_all(0).await.expect("recv");
-            assert_eq!(got.len(), n - 1, "party {} must hear from every peer", p.my_id());
+            assert_eq!(
+                got.len(),
+                n - 1,
+                "party {} must hear from every peer",
+                p.my_id()
+            );
             for (&from, &val) in &got {
-                assert_eq!(val, from as u64 * 10, "party {} got wrong value from {from}", p.my_id());
+                assert_eq!(
+                    val,
+                    from as u64 * 10,
+                    "party {} got wrong value from {from}",
+                    p.my_id()
+                );
             }
         }
 
@@ -635,8 +816,13 @@ mod tests {
         // targeted `send_to` reaches its addressee and no one else.
         let secret = 4242u64;
         parties[0].send_to(1u64, 2, &secret).await.expect("send_to");
-        let got2: HashMap<PartyId, u64> = parties[1].recv_round(1, &[1]).await.expect("recv targeted");
-        assert_eq!(got2.get(&1), Some(&secret), "party 2 must receive the targeted value");
+        let got2: HashMap<PartyId, u64> =
+            parties[1].recv_round(1, &[1]).await.expect("recv targeted");
+        assert_eq!(
+            got2.get(&1),
+            Some(&secret),
+            "party 2 must receive the targeted value"
+        );
 
         let _ = std::fs::remove_dir_all(&certs);
     }

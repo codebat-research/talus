@@ -26,11 +26,12 @@ use talus_core::{
     sharing::PartyId,
 };
 use talus_mpc::{
+    blame::verify_echo,
     blame::verify_identity,
     keygen::MpcCoordinatorState,
-    preprocess::MpcPreprocessedNonce,
-    blame::verify_echo,
-    sign::{echo_digest, mpc_online_sign, MpcSignResult},
+    legacy_cef::preprocess::MpcPreprocessedNonce,
+    legacy_cef::{mpc_online_sign, MpcSignResult},
+    sign::echo_digest,
     w1_commit::verify_w1_opening,
 };
 
@@ -40,7 +41,10 @@ type Level = MlDsa65;
 type SignerStream = TlsStream<TcpStream>;
 
 #[derive(Parser, Debug)]
-#[command(name = "distributed_coordinator", about = "TALUS distributed coordinator")]
+#[command(
+    name = "distributed_coordinator",
+    about = "TALUS distributed coordinator"
+)]
 struct Cli {
     #[arg(long)]
     state: PathBuf,
@@ -137,13 +141,18 @@ async fn async_main() -> Result<()> {
         let pin = tls::parse_hex32(pin).context("--registry-sha3")?;
         let reg = party_auth::LoadedRegistry::load(reg, &pin)?;
         let all: Vec<PartyId> = (1..=coordinator.num_parties as PartyId).collect();
-        reg.registry_for(&all).context("registry does not cover every party")?
+        reg.registry_for(&all)
+            .context("registry does not cover every party")?
     };
 
     let message = cli.message.as_bytes().to_vec();
 
     let signer_addrs: Vec<&str> = cli.signers.split(',').map(|s| s.trim()).collect();
-    println!("Connecting to {} signers: {:?}", signer_addrs.len(), signer_addrs);
+    println!(
+        "Connecting to {} signers: {:?}",
+        signer_addrs.len(),
+        signer_addrs
+    );
 
     // build the mutual-TLS client config (presents the coordinator
     // cert, verifies each signer against the shared CA under a fixed server
@@ -185,17 +194,25 @@ async fn async_main() -> Result<()> {
     // `registry` was resolved before connecting (private registry or explicit TEST mode).
     for (stream, party_id) in &mut streams {
         let challenge: [u8; 32] = rand::random();
-        send_msg(stream, &CoordMessage::Hello { challenge }).await.context("send Hello")?;
+        send_msg(stream, &CoordMessage::Hello { challenge })
+            .await
+            .context("send Hello")?;
         let msg: SignerMessage = recv_msg(stream).await.context("recv Ready")?;
         match msg {
-            SignerMessage::Ready { party_id: pid, proof } => {
+            SignerMessage::Ready {
+                party_id: pid,
+                proof,
+            } => {
                 if !verify_identity(&registry, pid, &challenge, &proof) {
                     anyhow::bail!(
                         "signer identity proof failed for claimed party_id={pid} — rejecting connection"
                     );
                 }
                 *party_id = pid;
-                println!("  Signer party_id={} is ready (identity authenticated)", pid);
+                println!(
+                    "  Signer party_id={} is ready (identity authenticated)",
+                    pid
+                );
             }
             _ => anyhow::bail!("Expected Ready message"),
         }
@@ -277,7 +294,10 @@ async fn async_main() -> Result<()> {
         .iter()
         .find(|e| !verify_echo(&registry, e.party_id, &e.digest, &e.signature))
     {
-        anyhow::bail!("echo from party {} failed signature check; EchoSet not relayed", e.party_id);
+        anyhow::bail!(
+            "echo from party {} failed signature check; EchoSet not relayed",
+            e.party_id
+        );
     }
     let expected = echo_digest::<Level>(&nonce.w1, &nonce.com_w1, &message);
     if let Some(e) = echoes.iter().find(|e| e.digest != expected) {
@@ -295,7 +315,10 @@ async fn async_main() -> Result<()> {
     let mut z_shares: HashMap<PartyId, <Level as MlDsaLevel>::S1Vec> = HashMap::new();
     for (stream, pid) in &mut streams {
         match recv_msg(stream).await.context("recv SignResponse")? {
-            SignerMessage::SignResponse { party_id, z_i_bytes } => {
+            SignerMessage::SignResponse {
+                party_id,
+                z_i_bytes,
+            } => {
                 let z_i: <Level as MlDsaLevel>::S1Vec =
                     bincode::deserialize(&z_i_bytes).context("Deserialize z_i")?;
                 z_shares.insert(party_id, z_i);
@@ -334,9 +357,18 @@ async fn async_main() -> Result<()> {
     }
 
     println!("\n=== Online-sign latency (single signature) ===");
-    println!("Network round-trips: {:.3}ms", t_network.as_secs_f64() * 1000.0);
-    println!("Total (incl. combine): {:.3}ms", t_total.as_secs_f64() * 1000.0);
-    println!("Signature verified: {}", if verified { "yes" } else { "no" });
+    println!(
+        "Network round-trips: {:.3}ms",
+        t_network.as_secs_f64() * 1000.0
+    );
+    println!(
+        "Total (incl. combine): {:.3}ms",
+        t_total.as_secs_f64() * 1000.0
+    );
+    println!(
+        "Signature verified: {}",
+        if verified { "yes" } else { "no" }
+    );
     println!(
         "\nNote: one nonce signs exactly once. To benchmark throughput over many\n\
          signatures, supply a pool of distinct preprocessed nonces (one per signature)."

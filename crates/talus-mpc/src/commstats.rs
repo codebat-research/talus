@@ -5,7 +5,7 @@
 //! the gate `bit_gt` and the CEF are built from) and each GRR AND (`boolean::band`)
 //! costs a network opening; each VSS-deal / `F_Open` moves shares. Counting them per
 //! nonce, times the per-op message size and the round depth, projects the real
-//! LAN/WAN latency. NOTE: `bit_gt` uses the AUTHENTICATED Beaver gate, not
+//! network latency. NOTE: `bit_gt` uses the AUTHENTICATED Beaver gate, not
 //! `boolean::band`, so on the current preprocess path `grr_ands` reads 0 (`band` has
 //! no live caller — the boolean AND everywhere is `authenticated_and`).
 //!

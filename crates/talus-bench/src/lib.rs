@@ -9,6 +9,7 @@
 //! * [`protocol`] — the coordinator/signer wire message enums.
 //! * [`tls`]      — mutual-TLS configuration + a TEST-ONLY PKI.
 
+pub mod bank_note;
 pub mod big_stack;
 pub mod framing;
 pub mod net_add;
@@ -16,8 +17,8 @@ pub mod net_and;
 pub mod net_and_batch;
 pub mod net_cef;
 pub mod net_cef_batch;
-pub mod net_config;
 pub mod net_compare;
+pub mod net_config;
 pub mod net_measure;
 pub mod net_mesh;
 pub mod net_nonce;
@@ -27,3 +28,4 @@ pub mod net_vss;
 pub mod party_auth;
 pub mod protocol;
 pub mod tls;
+pub mod transcript;

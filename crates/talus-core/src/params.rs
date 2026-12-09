@@ -22,7 +22,11 @@ pub const Q_INV: u32 = 58728449;
 pub fn montgomery_reduce(a: u64) -> u32 {
     let t = (a as u32).wrapping_mul(Q_INV);
     let m = ((a as i64) - (t as i64) * (Q as i64)) >> 32;
-    if m < 0 { (m + Q as i64) as u32 } else { m as u32 }
+    if m < 0 {
+        (m + Q as i64) as u32
+    } else {
+        m as u32
+    }
 }
 
 /// Convert to Montgomery form: a -> a*R mod q
@@ -38,7 +42,9 @@ pub fn rand_mod_q(rng: &mut impl rand::Rng) -> u32 {
     // Expected iterations: 2^23 / Q ≈ 1.0003, so nearly always 1 draw.
     loop {
         let v = rng.gen::<u32>() & ((1 << Q_BITS) - 1);
-        if v < Q { return v; }
+        if v < Q {
+            return v;
+        }
     }
 }
 
@@ -53,7 +59,9 @@ pub fn rand_mod_bound(rng: &mut impl rand::Rng, bound: u32) -> u32 {
     let mask = bound.next_power_of_two() - 1;
     loop {
         let v = rng.gen::<u32>() & mask;
-        if v < bound { return v; }
+        if v < bound {
+            return v;
+        }
     }
 }
 
@@ -68,7 +76,9 @@ pub fn rand_mod_bound_u64(rng: &mut impl rand::Rng, bound: u64) -> u64 {
     let mask = bound.next_power_of_two() - 1;
     loop {
         let v = rng.gen::<u64>() & mask;
-        if v < bound { return v; }
+        if v < bound {
+            return v;
+        }
     }
 }
 
@@ -90,7 +100,7 @@ mod tests {
 
     #[test]
     fn test_montgomery_roundtrip() {
-        assert_eq!((Q as u32).wrapping_mul(Q_INV), 1u32);
+        assert_eq!(Q.wrapping_mul(Q_INV), 1u32);
         for &a in &[0u32, 1, 12345, Q - 1, Q / 2, 42] {
             let mont_a = to_montgomery(a);
             let back = montgomery_reduce(mont_a as u64);
@@ -112,17 +122,26 @@ mod tests {
             let mb = to_montgomery(b);
             let mont_prod = montgomery_reduce(ma as u64 * mb as u64); // a*b*R
             let result = montgomery_reduce(mont_prod as u64); // a*b
-            assert_eq!(result, expected,
-                "Montgomery mul failed: {} * {} = {}, got {}", a, b, expected, result);
+            assert_eq!(
+                result, expected,
+                "Montgomery mul failed: {} * {} = {}, got {}",
+                a, b, expected, result
+            );
         }
     }
 
     #[test]
     fn test_montgomery_boundary_values() {
         let cases = [
-            (0u32, 0u32), (0, 1), (1, 1), (1, Q - 1),
-            (Q - 1, Q - 1), (Q / 2, Q / 2), (Q / 2, 2),
-            (Q - 2, Q - 1), (2, Q - 1),
+            (0u32, 0u32),
+            (0, 1),
+            (1, 1),
+            (1, Q - 1),
+            (Q - 1, Q - 1),
+            (Q / 2, Q / 2),
+            (Q / 2, 2),
+            (Q - 2, Q - 1),
+            (2, Q - 1),
         ];
         for &(a, b) in &cases {
             let expected = ((a as u64 * b as u64) % Q as u64) as u32;
@@ -130,8 +149,11 @@ mod tests {
             let mb = to_montgomery(b);
             let mont_prod = montgomery_reduce(ma as u64 * mb as u64);
             let result = montgomery_reduce(mont_prod as u64);
-            assert_eq!(result, expected,
-                "Montgomery boundary: {} * {} = {}, got {}", a, b, expected, result);
+            assert_eq!(
+                result, expected,
+                "Montgomery boundary: {} * {} = {}, got {}",
+                a, b, expected, result
+            );
         }
     }
 

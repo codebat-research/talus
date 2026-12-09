@@ -30,6 +30,8 @@ fn main() -> Result<()> {
         "Wrote TEST-ONLY PKI to {} (CA + signer + coordinator).",
         cli.out.display()
     );
-    println!("These certificates are for the reference harness only; do NOT use them in production.");
+    println!(
+        "These certificates are for the reference harness only; do NOT use them in production."
+    );
     Ok(())
 }

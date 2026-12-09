@@ -14,12 +14,12 @@
 //! - [`types`]: Shared types (ThresholdPublicKey, ThresholdSignature, …)
 #![forbid(unsafe_code)]
 
-pub mod error;
-pub mod params;
-pub mod ring;
-pub mod level;
-pub mod mldsa;
 pub mod bcc;
 pub mod cef;
+pub mod error;
+pub mod level;
+pub mod mldsa;
+pub mod params;
+pub mod ring;
 pub mod sharing;
 pub mod types;

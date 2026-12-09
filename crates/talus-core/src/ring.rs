@@ -12,28 +12,47 @@ use zeroize::Zeroize;
 // ===== Z_q Field Arithmetic =====
 
 pub fn mod_inverse(a: u32, m: u32) -> Option<u32> {
-    if a == 0 { return None; }
+    if a == 0 {
+        return None;
+    }
     let mut old_r = m as i64;
     let mut r = (a % m) as i64;
     let mut old_s = 0i64;
     let mut s = 1i64;
     while r != 0 {
         let q = old_r / r;
-        let tr = r; r = old_r - q * r; old_r = tr;
-        let ts = s; s = old_s - q * s; old_s = ts;
+        let tr = r;
+        r = old_r - q * r;
+        old_r = tr;
+        let ts = s;
+        s = old_s - q * s;
+        old_s = ts;
     }
-    if old_r != 1 { return None; }
+    if old_r != 1 {
+        return None;
+    }
     Some((((old_s % m as i64) + m as i64) % m as i64) as u32)
 }
 
-#[inline] pub fn mod_add(a: u32, b: u32) -> u32 { ((a as u64 + b as u64) % Q as u64) as u32 }
-#[inline] pub fn mod_sub(a: u32, b: u32) -> u32 { ((a as u64 + Q as u64 - b as u64) % Q as u64) as u32 }
-#[inline] pub fn mod_mul(a: u32, b: u32) -> u32 { ((a as u64 * b as u64) % Q as u64) as u32 }
+#[inline]
+pub fn mod_add(a: u32, b: u32) -> u32 {
+    ((a as u64 + b as u64) % Q as u64) as u32
+}
+#[inline]
+pub fn mod_sub(a: u32, b: u32) -> u32 {
+    ((a as u64 + Q as u64 - b as u64) % Q as u64) as u32
+}
+#[inline]
+pub fn mod_mul(a: u32, b: u32) -> u32 {
+    ((a as u64 * b as u64) % Q as u64) as u32
+}
 
 // ===== Polynomial Type =====
 
 #[derive(Clone, Debug)]
-pub struct Poly { pub coeffs: [u32; N] }
+pub struct Poly {
+    pub coeffs: [u32; N],
+}
 
 impl Zeroize for Poly {
     fn zeroize(&mut self) {
@@ -51,9 +70,11 @@ impl<'de> serde::Deserialize<'de> for Poly {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v: Vec<u32> = Vec::deserialize(d)?;
         if v.len() != N {
-            return Err(serde::de::Error::custom(
-                format!("Poly: expected {} coefficients, got {}", N, v.len())
-            ));
+            return Err(serde::de::Error::custom(format!(
+                "Poly: expected {} coefficients, got {}",
+                N,
+                v.len()
+            )));
         }
         let mut coeffs = [0u32; N];
         coeffs.copy_from_slice(&v);
@@ -62,38 +83,56 @@ impl<'de> serde::Deserialize<'de> for Poly {
 }
 
 impl Default for Poly {
-    fn default() -> Self { Self { coeffs: [0; N] } }
+    fn default() -> Self {
+        Self { coeffs: [0; N] }
+    }
 }
 
 impl Poly {
-    pub fn zero() -> Self { Self::default() }
-    pub fn from_coeffs(coeffs: [u32; N]) -> Self { Self { coeffs } }
+    pub fn zero() -> Self {
+        Self::default()
+    }
+    pub fn from_coeffs(coeffs: [u32; N]) -> Self {
+        Self { coeffs }
+    }
 
-    pub fn reduce(&mut self) { for c in &mut self.coeffs { *c %= Q; } }
+    pub fn reduce(&mut self) {
+        for c in &mut self.coeffs {
+            *c %= Q;
+        }
+    }
 
     pub fn add(&self, other: &Self) -> Self {
         let mut r = Self::zero();
-        for i in 0..N { r.coeffs[i] = (self.coeffs[i] + other.coeffs[i]) % Q; }
+        for i in 0..N {
+            r.coeffs[i] = (self.coeffs[i] + other.coeffs[i]) % Q;
+        }
         r
     }
 
     pub fn sub(&self, other: &Self) -> Self {
         let mut r = Self::zero();
-        for i in 0..N { r.coeffs[i] = (self.coeffs[i] + Q - other.coeffs[i]) % Q; }
+        for i in 0..N {
+            r.coeffs[i] = (self.coeffs[i] + Q - other.coeffs[i]) % Q;
+        }
         r
     }
 
     pub fn scalar_mul(&self, scalar: u32) -> Self {
         let mut r = Self::zero();
         let s = scalar as u64 % Q as u64;
-        for i in 0..N { r.coeffs[i] = ((self.coeffs[i] as u64 * s) % Q as u64) as u32; }
+        for i in 0..N {
+            r.coeffs[i] = ((self.coeffs[i] as u64 * s) % Q as u64) as u32;
+        }
         r
     }
 
     /// In-place scalar multiplication: self *= scalar (mod q). Avoids allocation.
     pub fn scalar_mul_inplace(&mut self, scalar: u32) {
         let s = scalar as u64 % Q as u64;
-        for c in &mut self.coeffs { *c = ((*c as u64 * s) % Q as u64) as u32; }
+        for c in &mut self.coeffs {
+            *c = ((*c as u64 * s) % Q as u64) as u32;
+        }
     }
 
     pub fn ntt(&self) -> PolyNtt {
@@ -104,7 +143,11 @@ impl Poly {
 
     pub fn coeff_centered(&self, i: usize) -> i32 {
         let c = self.coeffs[i];
-        if c > Q / 2 { (c as i32) - (Q as i32) } else { c as i32 }
+        if c > Q / 2 {
+            (c as i32) - (Q as i32)
+        } else {
+            c as i32
+        }
     }
 
     /// Check ‖poly‖∞ < bound. Constant-time: always inspects every coefficient.
@@ -144,7 +187,9 @@ impl Poly {
 // ===== NTT =====
 
 #[derive(Clone, Debug)]
-pub struct PolyNtt { pub coeffs: [u32; N] }
+pub struct PolyNtt {
+    pub coeffs: [u32; N],
+}
 
 impl serde::Serialize for PolyNtt {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -156,9 +201,11 @@ impl<'de> serde::Deserialize<'de> for PolyNtt {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v: Vec<u32> = Vec::deserialize(d)?;
         if v.len() != N {
-            return Err(serde::de::Error::custom(
-                format!("PolyNtt: expected {} coefficients, got {}", N, v.len())
-            ));
+            return Err(serde::de::Error::custom(format!(
+                "PolyNtt: expected {} coefficients, got {}",
+                N,
+                v.len()
+            )));
         }
         let mut coeffs = [0u32; N];
         coeffs.copy_from_slice(&v);
@@ -183,7 +230,9 @@ impl PolyNtt {
 
     pub fn add(&self, other: &Self) -> Self {
         let mut r = Self { coeffs: [0; N] };
-        for i in 0..N { r.coeffs[i] = (self.coeffs[i] + other.coeffs[i]) % Q; }
+        for i in 0..N {
+            r.coeffs[i] = (self.coeffs[i] + other.coeffs[i]) % Q;
+        }
         r
     }
 }
@@ -256,13 +305,17 @@ pub fn ntt_inverse(coeffs: &mut [u32; N]) {
         }
         len <<= 1;
     }
-    for c in coeffs.iter_mut() { *c = ((*c as u64 * N_INV) % Q as u64) as u32; }
+    for c in coeffs.iter_mut() {
+        *c = ((*c as u64 * N_INV) % Q as u64) as u32;
+    }
 }
 
 // ===== Polynomial Vectors =====
 
 #[derive(Clone, Debug)]
-pub struct PolyVec<const SIZE: usize> { pub polys: [Poly; SIZE] }
+pub struct PolyVec<const SIZE: usize> {
+    pub polys: [Poly; SIZE],
+}
 
 impl<const SIZE: usize> serde::Serialize for PolyVec<SIZE> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -274,31 +327,43 @@ impl<'de, const SIZE: usize> serde::Deserialize<'de> for PolyVec<SIZE> {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v: Vec<Poly> = Vec::deserialize(d)?;
         if v.len() != SIZE {
-            return Err(serde::de::Error::custom(
-                format!("PolyVec: expected {} polys, got {}", SIZE, v.len())
-            ));
+            return Err(serde::de::Error::custom(format!(
+                "PolyVec: expected {} polys, got {}",
+                SIZE,
+                v.len()
+            )));
         }
         let mut polys: [Poly; SIZE] = std::array::from_fn(|_| Poly::zero());
-        for (i, p) in v.into_iter().enumerate() { polys[i] = p; }
+        for (i, p) in v.into_iter().enumerate() {
+            polys[i] = p;
+        }
         Ok(PolyVec { polys })
     }
 }
 
 impl<const SIZE: usize> PolyVec<SIZE> {
     pub fn zero() -> Self {
-        Self { polys: std::array::from_fn(|_| Poly::zero()) }
+        Self {
+            polys: std::array::from_fn(|_| Poly::zero()),
+        }
     }
 
     pub fn ntt(&self) -> PolyVecNtt<SIZE> {
-        PolyVecNtt { polys: std::array::from_fn(|i| self.polys[i].ntt()) }
+        PolyVecNtt {
+            polys: std::array::from_fn(|i| self.polys[i].ntt()),
+        }
     }
 
     pub fn add(&self, other: &Self) -> Self {
-        Self { polys: std::array::from_fn(|i| self.polys[i].add(&other.polys[i])) }
+        Self {
+            polys: std::array::from_fn(|i| self.polys[i].add(&other.polys[i])),
+        }
     }
 
     pub fn sub(&self, other: &Self) -> Self {
-        Self { polys: std::array::from_fn(|i| self.polys[i].sub(&other.polys[i])) }
+        Self {
+            polys: std::array::from_fn(|i| self.polys[i].sub(&other.polys[i])),
+        }
     }
 
     /// Check ‖vec‖∞ < bound. Constant-time: always inspects every polynomial.
@@ -312,7 +377,9 @@ impl<const SIZE: usize> PolyVec<SIZE> {
 }
 
 #[derive(Clone, Debug)]
-pub struct PolyVecNtt<const SIZE: usize> { pub polys: [PolyNtt; SIZE] }
+pub struct PolyVecNtt<const SIZE: usize> {
+    pub polys: [PolyNtt; SIZE],
+}
 
 impl<const SIZE: usize> serde::Serialize for PolyVecNtt<SIZE> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -324,19 +391,25 @@ impl<'de, const SIZE: usize> serde::Deserialize<'de> for PolyVecNtt<SIZE> {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v: Vec<PolyNtt> = Vec::deserialize(d)?;
         if v.len() != SIZE {
-            return Err(serde::de::Error::custom(
-                format!("PolyVecNtt: expected {} polys, got {}", SIZE, v.len())
-            ));
+            return Err(serde::de::Error::custom(format!(
+                "PolyVecNtt: expected {} polys, got {}",
+                SIZE,
+                v.len()
+            )));
         }
         let mut polys: [PolyNtt; SIZE] = std::array::from_fn(|_| PolyNtt { coeffs: [0; N] });
-        for (i, p) in v.into_iter().enumerate() { polys[i] = p; }
+        for (i, p) in v.into_iter().enumerate() {
+            polys[i] = p;
+        }
         Ok(PolyVecNtt { polys })
     }
 }
 
 impl<const SIZE: usize> PolyVecNtt<SIZE> {
     pub fn intt(&self) -> PolyVec<SIZE> {
-        PolyVec { polys: std::array::from_fn(|i| self.polys[i].intt()) }
+        PolyVec {
+            polys: std::array::from_fn(|i| self.polys[i].intt()),
+        }
     }
 }
 
@@ -350,16 +423,21 @@ mod tests {
     #[test]
     fn test_ntt_roundtrip() {
         let mut poly = Poly::zero();
-        poly.coeffs[0] = 1; poly.coeffs[1] = 2; poly.coeffs[2] = 3;
+        poly.coeffs[0] = 1;
+        poly.coeffs[1] = 2;
+        poly.coeffs[2] = 3;
         let original = poly.clone();
         let back = poly.ntt().intt();
-        for i in 0..N { assert_eq!(original.coeffs[i], back.coeffs[i]); }
+        for i in 0..N {
+            assert_eq!(original.coeffs[i], back.coeffs[i]);
+        }
     }
 
     #[test]
     fn test_schoolbook_mul() {
         let mut a = Poly::zero();
-        a.coeffs[0] = 1; a.coeffs[1] = 1;
+        a.coeffs[0] = 1;
+        a.coeffs[1] = 1;
         let r = a.mul_schoolbook(&a);
         assert_eq!(r.coeffs[0], 1);
         assert_eq!(r.coeffs[1], 2);
@@ -370,11 +448,15 @@ mod tests {
     fn test_ntt_mul_agrees_schoolbook() {
         let mut a = Poly::zero();
         let mut b = Poly::zero();
-        a.coeffs[0] = 3; a.coeffs[1] = 7;
-        b.coeffs[0] = 2; b.coeffs[2] = 5;
+        a.coeffs[0] = 3;
+        a.coeffs[1] = 7;
+        b.coeffs[0] = 2;
+        b.coeffs[2] = 5;
         let r1 = a.mul_schoolbook(&b);
         let r2 = a.mul_ntt(&b);
-        for i in 0..N { assert_eq!(r1.coeffs[i], r2.coeffs[i], "mismatch at {}", i); }
+        for i in 0..N {
+            assert_eq!(r1.coeffs[i], r2.coeffs[i], "mismatch at {}", i);
+        }
     }
 
     // ── ZETAS table verification ──
@@ -383,7 +465,9 @@ mod tests {
         let mut result = 1u64;
         base %= modulus;
         while exp > 0 {
-            if exp & 1 == 1 { result = result * base % modulus; }
+            if exp & 1 == 1 {
+                result = result * base % modulus;
+            }
             exp >>= 1;
             base = base * base % modulus;
         }
@@ -400,6 +484,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     fn test_zetas_table_correctness() {
         // FIPS 204: ζ = 1753, ZETAS[i] = ζ^{brv(i)} mod q
         // where brv is 8-bit bit-reversal
@@ -408,9 +493,11 @@ mod tests {
         for i in 0..N {
             let brv_i = bit_reverse(i, 8);
             let expected = pow_mod(zeta, brv_i as u64, q) as u32;
-            assert_eq!(ZETAS[i], expected,
+            assert_eq!(
+                ZETAS[i], expected,
                 "ZETAS[{i}] = {}, expected ζ^brv({i}) = ζ^{brv_i} = {expected}",
-                ZETAS[i]);
+                ZETAS[i]
+            );
         }
     }
 
@@ -436,12 +523,17 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(42);
         for _ in 0..1000 {
             let mut p = Poly::zero();
-            for c in &mut p.coeffs { *c = rand::Rng::gen::<u32>(&mut rng) % Q; }
+            for c in &mut p.coeffs {
+                *c = rand::Rng::gen::<u32>(&mut rng) % Q;
+            }
             let original = p.clone();
             let back = p.ntt().intt();
             for i in 0..N {
-                assert_eq!(original.coeffs[i], back.coeffs[i],
-                    "NTT roundtrip failed at coeff {}", i);
+                assert_eq!(
+                    original.coeffs[i], back.coeffs[i],
+                    "NTT roundtrip failed at coeff {}",
+                    i
+                );
             }
         }
     }
@@ -452,13 +544,20 @@ mod tests {
         for trial in 0..200 {
             let mut a = Poly::zero();
             let mut b = Poly::zero();
-            for c in &mut a.coeffs { *c = rand::Rng::gen::<u32>(&mut rng) % Q; }
-            for c in &mut b.coeffs { *c = rand::Rng::gen::<u32>(&mut rng) % Q; }
+            for c in &mut a.coeffs {
+                *c = rand::Rng::gen::<u32>(&mut rng) % Q;
+            }
+            for c in &mut b.coeffs {
+                *c = rand::Rng::gen::<u32>(&mut rng) % Q;
+            }
             let r_school = a.mul_schoolbook(&b);
             let r_ntt = a.mul_ntt(&b);
             for i in 0..N {
-                assert_eq!(r_school.coeffs[i], r_ntt.coeffs[i],
-                    "NTT vs schoolbook mismatch at coeff {} trial {}", i, trial);
+                assert_eq!(
+                    r_school.coeffs[i], r_ntt.coeffs[i],
+                    "NTT vs schoolbook mismatch at coeff {} trial {}",
+                    i, trial
+                );
             }
         }
     }
@@ -468,19 +567,32 @@ mod tests {
         // All-zero
         let z = Poly::zero();
         let back = z.ntt().intt();
-        assert!(back.coeffs.iter().all(|&c| c == 0), "all-zero NTT roundtrip");
+        assert!(
+            back.coeffs.iter().all(|&c| c == 0),
+            "all-zero NTT roundtrip"
+        );
 
         // All Q-1
         let mut max = Poly::zero();
-        for c in &mut max.coeffs { *c = Q - 1; }
+        max.coeffs.fill(Q - 1);
         let back = max.ntt().intt();
-        for i in 0..N { assert_eq!(back.coeffs[i], Q - 1, "all-(Q-1) roundtrip at {}", i); }
+        for i in 0..N {
+            assert_eq!(back.coeffs[i], Q - 1, "all-(Q-1) roundtrip at {}", i);
+        }
 
         // Alternating 0, Q-1
         let mut alt = Poly::zero();
-        for i in 0..N { alt.coeffs[i] = if i % 2 == 0 { 0 } else { Q - 1 }; }
+        for i in 0..N {
+            alt.coeffs[i] = if i % 2 == 0 { 0 } else { Q - 1 };
+        }
         let back = alt.ntt().intt();
-        for i in 0..N { assert_eq!(back.coeffs[i], alt.coeffs[i], "alternating roundtrip at {}", i); }
+        for i in 0..N {
+            assert_eq!(
+                back.coeffs[i], alt.coeffs[i],
+                "alternating roundtrip at {}",
+                i
+            );
+        }
 
         // Single non-zero at each position
         for pos in [0, 1, 127, 128, 255] {
@@ -488,8 +600,11 @@ mod tests {
             p.coeffs[pos] = 42;
             let back = p.ntt().intt();
             for i in 0..N {
-                assert_eq!(back.coeffs[i], p.coeffs[i],
-                    "single-coeff NTT roundtrip: pos={}, check coeff {}", pos, i);
+                assert_eq!(
+                    back.coeffs[i], p.coeffs[i],
+                    "single-coeff NTT roundtrip: pos={}, check coeff {}",
+                    pos, i
+                );
             }
         }
     }
@@ -501,8 +616,14 @@ mod tests {
         // Verify mod_inverse for a range of values
         for a in 1..1000u32 {
             if let Some(inv) = mod_inverse(a, Q) {
-                assert_eq!(mod_mul(a, inv), 1,
-                    "mod_inverse failed: {} * {} != 1 mod {}", a, inv, Q);
+                assert_eq!(
+                    mod_mul(a, inv),
+                    1,
+                    "mod_inverse failed: {} * {} != 1 mod {}",
+                    a,
+                    inv,
+                    Q
+                );
             }
         }
         // Edge: mod_inverse(0) = None
@@ -556,6 +677,6 @@ mod tests {
         assert!(!p2.check_norm(Q / 2), "Q/2 should fail for bound Q/2");
         p2.coeffs[0] = Q / 2 + 1; // centered: this wraps to negative, abs = Q - (Q/2+1)
         let abs_val = Q - (Q / 2 + 1);
-        assert_eq!(p2.check_norm(abs_val + 1), true);
+        assert!(p2.check_norm(abs_val + 1));
     }
 }

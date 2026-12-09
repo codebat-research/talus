@@ -86,29 +86,33 @@ fn deal_s2vec<P: MlDsaLevel>(
     Ok(map)
 }
 
-/// For each committee member's contribution `yhat_h`, compute
-/// `(w_{1,h}, r_{0,h}) = Decompose(A · yhat_h, alpha)` and VSS-deal both to the
-/// committee `{1..=committee_size}` at degree `T-1`.
-///
-/// Returns one [`DealtDecomp`] per contribution, in committee order.
-pub fn decompose_and_deal<P: MlDsaLevel>(
-    contributions: &[P::S1Vec],
-    a_matrix: &P::AMatrix,
-    committee_size: usize,
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<Vec<DealtDecomp<P>>> {
-    let alpha = P::ALPHA as u32;
-    let mut out = Vec::with_capacity(contributions.len());
-    for yhat_h in contributions {
-        let what_h = P::mat_vec_mul(a_matrix, yhat_h);
-        let (w1_h, r0_h) = floor_decompose_vec::<P>(&what_h, alpha);
-        out.push(DealtDecomp {
-            w1_shares: deal_s2vec::<P>(&w1_h, committee_size, threshold, rng)?,
-            r0_shares: deal_s2vec::<P>(&r0_h, committee_size, threshold, rng)?,
-        });
+test_pub! {
+    /// For each committee member's contribution `yhat_h`, compute
+    /// `(w_{1,h}, r_{0,h}) = Decompose(A · yhat_h, alpha)` and VSS-deal both to the
+    /// committee `{1..=committee_size}` at degree `T-1`.
+    ///
+    /// Returns one [`DealtDecomp`] per contribution, in committee order.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn decompose_and_deal<P: MlDsaLevel>(
+        contributions: &[P::S1Vec],
+        a_matrix: &P::AMatrix,
+        committee_size: usize,
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Vec<DealtDecomp<P>>> {
+        let alpha = P::ALPHA as u32;
+        let mut out = Vec::with_capacity(contributions.len());
+        for yhat_h in contributions {
+            let what_h = P::mat_vec_mul(a_matrix, yhat_h);
+            let (w1_h, r0_h) = floor_decompose_vec::<P>(&what_h, alpha);
+            out.push(DealtDecomp {
+                w1_shares: deal_s2vec::<P>(&w1_h, committee_size, threshold, rng)?,
+                r0_shares: deal_s2vec::<P>(&r0_h, committee_size, threshold, rng)?,
+            });
+        }
+        Ok(out)
     }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -125,7 +129,9 @@ mod tests {
             .iter()
             .map(|&id| PartyShare {
                 party_id: id,
-                polys: (0..MlDsa65::K).map(|i| shares[&id].poly(i).coeffs).collect(),
+                polys: (0..MlDsa65::K)
+                    .map(|i| shares[&id].poly(i).coeffs)
+                    .collect(),
             })
             .collect();
         open_coeffs(&ps).unwrap()
@@ -133,7 +139,11 @@ mod tests {
 
     type MlDsa65Vec = <MlDsa65 as MlDsaLevel>::S2Vec;
 
-    fn setup() -> (Vec<DealtDecomp<MlDsa65>>, Vec<MlDsa65Vec>, <MlDsa65 as MlDsaLevel>::AMatrix) {
+    fn setup() -> (
+        Vec<DealtDecomp<MlDsa65>>,
+        Vec<MlDsa65Vec>,
+        <MlDsa65 as MlDsaLevel>::AMatrix,
+    ) {
         use crate::nonce_gen::nonce_dkg;
         let mut rng = ChaCha20Rng::seed_from_u64(11);
         let committee = 5usize;
@@ -153,9 +163,14 @@ mod tests {
             })
             .collect();
 
-        let dealt =
-            decompose_and_deal::<MlDsa65>(&pooled.contributions, &a, committee, threshold, &mut rng)
-                .unwrap();
+        let dealt = decompose_and_deal::<MlDsa65>(
+            &pooled.contributions,
+            &a,
+            committee,
+            threshold,
+            &mut rng,
+        )
+        .unwrap();
         (dealt, direct, a)
     }
 
@@ -170,11 +185,16 @@ mod tests {
         let rho = [7u8; 32];
         let a = MlDsa65::expand_a(&rho);
 
-        let dealt =
-            decompose_and_deal::<MlDsa65>(&pooled.contributions, &a, committee, threshold, &mut rng)
-                .unwrap();
+        let dealt = decompose_and_deal::<MlDsa65>(
+            &pooled.contributions,
+            &a,
+            committee,
+            threshold,
+            &mut rng,
+        )
+        .unwrap();
 
-        let alpha = MlDsa65::ALPHA as u64;
+        let alpha = MlDsa65::ALPHA;
         for (h, dd) in dealt.iter().enumerate() {
             let what_h = MlDsa65::mat_vec_mul(&a, &pooled.contributions[h]);
             let (w1_ref, r0_ref) = floor_decompose_vec::<MlDsa65>(&what_h, alpha as u32);
@@ -184,8 +204,16 @@ mod tests {
             let w1_rec = reconstruct(&dd.w1_shares, &[1, 2, 3]);
             let r0_rec = reconstruct(&dd.r0_shares, &[1, 2, 3]);
             for i in 0..MlDsa65::K {
-                assert_eq!(w1_rec[i], w1_ref.poly(i).coeffs, "w1 mismatch h={h} poly={i}");
-                assert_eq!(r0_rec[i], r0_ref.poly(i).coeffs, "r0 mismatch h={h} poly={i}");
+                assert_eq!(
+                    w1_rec[i],
+                    w1_ref.poly(i).coeffs,
+                    "w1 mismatch h={h} poly={i}"
+                );
+                assert_eq!(
+                    r0_rec[i],
+                    r0_ref.poly(i).coeffs,
+                    "r0 mismatch h={h} poly={i}"
+                );
                 // Floor Decompose invariant: w1·α + r0 == ŵ exactly (r0 ∈ [0,α), ŵ < q).
                 for c in 0..N {
                     let lhs = w1_rec[i][c] as u64 * alpha + r0_rec[i][c] as u64;
@@ -210,12 +238,17 @@ mod tests {
             let via_345 = reconstruct(&dd.w1_shares, &[3, 4, 5]);
             for i in 0..MlDsa65::K {
                 assert_eq!(via_123[i], via_345[i], "subset disagreement h={h} poly={i}");
-                assert_eq!(via_123[i], direct[h].poly(i).coeffs, "wrong high value h={h}");
+                assert_eq!(
+                    via_123[i],
+                    direct[h].poly(i).coeffs,
+                    "wrong high value h={h}"
+                );
             }
         }
     }
 
     #[test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     fn fewer_than_threshold_shares_do_not_reveal_the_secret() {
         let (dealt, direct, _a) = setup();
         // T-privacy test: T-1 shares under-determine the degree-(T-1) sharing, so
@@ -230,6 +263,9 @@ mod tests {
                 break;
             }
         }
-        assert!(differs, "T-1 shares reproduced the secret — sharing is not T-private");
+        assert!(
+            differs,
+            "T-1 shares reproduced the secret — sharing is not T-private"
+        );
     }
 }

@@ -30,7 +30,10 @@ use crate::net_mesh::Party;
 
 /// This party's public-constant bit (`0`/`1`) as a share (reconstructs to the bit).
 fn const_bit(party: &Party, b: u8) -> BitShare {
-    BitShare { x: party.my_id() as u8, value: b }
+    BitShare {
+        x: party.my_id() as u8,
+        value: b,
+    }
 }
 
 /// Networked full subtractor: `(diff, bout)` for `x − y − bin`. Two networked ANDs;
@@ -46,9 +49,28 @@ async fn full_subtractor(
 ) -> Result<(BitShare, BitShare)> {
     let yb = xor_bit(y, bin);
     let diff = xor_bit(x, yb);
-    let notx = BitShare { x: x.x, value: x.value ^ 1 }; // XOR public 1
-    let t1 = authenticated_and(party, tape.round(), notx, yb, &triples[tape.triple()], threshold).await?;
-    let t2 = authenticated_and(party, tape.round() + 2, y, bin, &triples[tape.triple() + 1], threshold).await?;
+    let notx = BitShare {
+        x: x.x,
+        value: x.value ^ 1,
+    }; // XOR public 1
+    let t1 = authenticated_and(
+        party,
+        tape.round(),
+        notx,
+        yb,
+        &triples[tape.triple()],
+        threshold,
+    )
+    .await?;
+    let t2 = authenticated_and(
+        party,
+        tape.round() + 2,
+        y,
+        bin,
+        &triples[tape.triple() + 1],
+        threshold,
+    )
+    .await?;
     tape.advance(4, 2);
     let bout = xor_bit(t1, t2);
     Ok((diff, bout))
@@ -121,8 +143,9 @@ pub async fn mul_const(
             continue;
         }
         let width = 128 - ki.leading_zeros() as usize;
-        let term: ShareInt =
-            (0..width).map(|j| if (ki >> j) & 1 == 1 { *qbit } else { zero }).collect();
+        let term: ShareInt = (0..width)
+            .map(|j| if (ki >> j) & 1 == 1 { *qbit } else { zero })
+            .collect();
         terms.push(term);
     }
     if terms.is_empty() {
@@ -145,7 +168,15 @@ pub async fn geq_const(
     }
     // [v ≥ c] = [v > c-1]; bit_gt consumes 6·|v| rounds and 3·|v| triples.
     let l = v.len();
-    let out = bit_gt(party, tape.round(), v, c - 1, &triples[tape.triple()..], threshold).await?;
+    let out = bit_gt(
+        party,
+        tape.round(),
+        v,
+        c - 1,
+        &triples[tape.triple()..],
+        threshold,
+    )
+    .await?;
     tape.advance(6 * l as u64, 3 * l);
     Ok(out)
 }
@@ -160,7 +191,10 @@ pub async fn lt_const(
     threshold: usize,
 ) -> Result<BitShare> {
     let ge = geq_const(party, tape, v, c, triples, threshold).await?;
-    Ok(BitShare { x: ge.x, value: ge.value ^ 1 })
+    Ok(BitShare {
+        x: ge.x,
+        value: ge.value ^ 1,
+    })
 }
 
 /// `⌊v/α⌋` for public `α`, small quotient `< q_max`: `Σ_{j=1}^{q_max-1}[v ≥ jα]`.
@@ -250,12 +284,18 @@ mod tests {
             async move {
                 let idx = (p.my_id() - 1) as usize;
                 let mut tape = Tape::new(0);
-                let d = sub_bits(&p, &mut tape, &xs[idx][0], &ys[idx][0], &tri, 3).await.unwrap();
+                let d = sub_bits(&p, &mut tape, &xs[idx][0], &ys[idx][0], &tri, 3)
+                    .await
+                    .unwrap();
                 open_int(&p, 100_000, &d, 3).await.unwrap()
             }
         })
         .await;
-        assert!(got.iter().all(|&v| v == x - y), "sub = {got:?}, want {}", x - y);
+        assert!(
+            got.iter().all(|&v| v == x - y),
+            "sub = {got:?}, want {}",
+            x - y
+        );
     }
 
     #[tokio::test]
@@ -269,12 +309,18 @@ mod tests {
             async move {
                 let idx = (p.my_id() - 1) as usize;
                 let mut tape = Tape::new(0);
-                let pr = mul_const(&p, &mut tape, &qs[idx][0], k, &tri, 3).await.unwrap();
+                let pr = mul_const(&p, &mut tape, &qs[idx][0], k, &tri, 3)
+                    .await
+                    .unwrap();
                 open_int(&p, 100_000, &pr, 3).await.unwrap()
             }
         })
         .await;
-        assert!(got.iter().all(|&v| v == k * q), "mul = {got:?}, want {}", k * q);
+        assert!(
+            got.iter().all(|&v| v == k * q),
+            "mul = {got:?}, want {}",
+            k * q
+        );
     }
 
     #[tokio::test]
@@ -289,23 +335,35 @@ mod tests {
             async move {
                 let idx = (p.my_id() - 1) as usize;
                 let mut tape = Tape::new(0);
-                let q = floor_div_small(&p, &mut tape, &vs[idx][0], alpha, qmax, &tri, 3).await.unwrap();
+                let q = floor_div_small(&p, &mut tape, &vs[idx][0], alpha, qmax, &tri, 3)
+                    .await
+                    .unwrap();
                 open_int(&p, 200_000, &q, 3).await.unwrap()
             }
         })
         .await;
-        assert!(fdiv.iter().all(|&x| x == v / alpha), "floor_div = {fdiv:?}, want {}", v / alpha);
+        assert!(
+            fdiv.iter().all(|&x| x == v / alpha),
+            "floor_div = {fdiv:?}, want {}",
+            v / alpha
+        );
 
         let fmod = run_all("fmod", 0xC209, 1024, move |p, tri| {
             let vs2 = vs2.clone();
             async move {
                 let idx = (p.my_id() - 1) as usize;
                 let mut tape = Tape::new(0);
-                let r = mod_const_small(&p, &mut tape, &vs2[idx][0], alpha, qmax, &tri, 3).await.unwrap();
+                let r = mod_const_small(&p, &mut tape, &vs2[idx][0], alpha, qmax, &tri, 3)
+                    .await
+                    .unwrap();
                 open_int(&p, 200_000, &r, 3).await.unwrap()
             }
         })
         .await;
-        assert!(fmod.iter().all(|&x| x == v % alpha), "mod = {fmod:?}, want {}", v % alpha);
+        assert!(
+            fmod.iter().all(|&x| x == v % alpha),
+            "mod = {fmod:?}, want {}",
+            v % alpha
+        );
     }
 }

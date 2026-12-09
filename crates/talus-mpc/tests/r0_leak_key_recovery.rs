@@ -84,7 +84,10 @@ fn run<P: MlDsaLevel>(seed: u64) {
         for (poly, row) in v.iter_mut().enumerate() {
             for (cc, slot) in row.iter_mut().enumerate() {
                 let shares: Vec<ShamirShare> = (0..t3)
-                    .map(|i| ShamirShare { party_id: (i + 1) as PartyId, value: get(i, poly, cc) })
+                    .map(|i| ShamirShare {
+                        party_id: (i + 1) as PartyId,
+                        value: get(i, poly, cc),
+                    })
                     .collect();
                 *slot = mpc::open(&shares).unwrap();
             }
@@ -159,7 +162,10 @@ fn run<P: MlDsaLevel>(seed: u64) {
     let w_true: Vec<[u32; N]> = (0..P::K).map(|k| w.poly(k).coeffs).collect();
     let s2_leak = recover(&w_true);
     for k in 0..P::K {
-        assert_eq!(s2_leak[k], s2[k], "LEAK: exact r0 must recover the real s2 (level check)");
+        assert_eq!(
+            s2_leak[k], s2[k],
+            "LEAK: exact r0 must recover the real s2 (level check)"
+        );
     }
 
     // (2) NO LEAK: full-stripe leaves r0 uniform over (−γ2, γ2]. Same high part w1, a
@@ -176,7 +182,10 @@ fn run<P: MlDsaLevel>(seed: u64) {
     }
     let s2_ctrl = recover(&w_ctrl);
     let differs = (0..P::K).any(|k| s2_ctrl[k] != s2[k]);
-    assert!(differs, "NO LEAK: a random low part must NOT recover the real key (else full-stripe would leak)");
+    assert!(
+        differs,
+        "NO LEAK: a random low part must NOT recover the real key (else full-stripe would leak)"
+    );
 
     println!(
         "{}: leak ⇒ EXACT key recovery; full-stripe (random r0) ⇒ recovery WRONG — carry-privacy link confirmed",

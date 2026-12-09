@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "TALUS core cryptographic primitives: ring arithmetic, ML-DSA building blocks, BCC/CEF"
 license.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 keywords.workspace = true

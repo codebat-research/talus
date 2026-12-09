@@ -36,7 +36,10 @@ pub struct Tape {
 impl Tape {
     /// Start at `round_base`, consuming triples from index 0.
     pub fn new(round_base: u64) -> Self {
-        Tape { round: round_base, triple: 0 }
+        Tape {
+            round: round_base,
+            triple: 0,
+        }
     }
     /// Triples consumed so far (lets the caller size the pool / assert coverage).
     pub fn triples_used(&self) -> usize {
@@ -59,7 +62,10 @@ impl Tape {
 
 /// Local XOR of two `GF(2^8)` shares (share-wise; XOR is addition in char 2).
 pub(crate) fn xor_bit(a: BitShare, b: BitShare) -> BitShare {
-    BitShare { x: a.x, value: a.value ^ b.value }
+    BitShare {
+        x: a.x,
+        value: a.value ^ b.value,
+    }
 }
 
 /// Networked full adder: `sum = a⊕b⊕cin` (local) and `cout = (a∧b) ⊕ (cin∧(a⊕b))`
@@ -77,8 +83,15 @@ async fn full_adder(
     let axb = xor_bit(a, b);
     let sum = xor_bit(axb, cin);
     let ab = authenticated_and(party, tape.round, a, b, &triples[tape.triple], threshold).await?;
-    let cin_axb =
-        authenticated_and(party, tape.round + 2, cin, axb, &triples[tape.triple + 1], threshold).await?;
+    let cin_axb = authenticated_and(
+        party,
+        tape.round + 2,
+        cin,
+        axb,
+        &triples[tape.triple + 1],
+        threshold,
+    )
+    .await?;
     tape.round += 4;
     tape.triple += 2;
     let cout = xor_bit(ab, cin_axb);
@@ -134,7 +147,9 @@ pub async fn sum_tree(
         let mut i = 0;
         while i < layer.len() {
             if i + 1 < layer.len() {
-                next.push(add_bits(party, tape, &layer[i], &layer[i + 1], triples, threshold).await?);
+                next.push(
+                    add_bits(party, tape, &layer[i], &layer[i + 1], triples, threshold).await?,
+                );
                 i += 2;
             } else {
                 next.push(layer[i].clone());
@@ -176,8 +191,9 @@ pub fn share_ints_for_test(
     use talus_mpc::boolean::bshare;
     let mut out: Vec<Vec<ShareInt>> = vec![Vec::with_capacity(values.len()); n];
     for &v in values {
-        let per_bit: Vec<Vec<BitShare>> =
-            (0..width).map(|i| bshare(((v >> i) & 1) as u8, threshold, n, rng).unwrap()).collect();
+        let per_bit: Vec<Vec<BitShare>> = (0..width)
+            .map(|i| bshare(((v >> i) & 1) as u8, threshold, n, rng).unwrap())
+            .collect();
         for (party, slot) in out.iter_mut().enumerate() {
             slot.push((0..width).map(|i| per_bit[i][party]).collect());
         }
@@ -214,7 +230,9 @@ mod tests {
             let tri = triples[idx].clone();
             tasks.push(tokio::spawn(async move {
                 let mut tape = Tape::new(0);
-                let s = add_bits(&p, &mut tape, &xi, &yi, &tri, t).await.expect("add");
+                let s = add_bits(&p, &mut tape, &xi, &yi, &tri, t)
+                    .await
+                    .expect("add");
                 open_int(&p, 10_000, &s, t).await.expect("open")
             }));
         }
@@ -223,7 +241,11 @@ mod tests {
             got.push(task.await.expect("join"));
         }
         let _ = std::fs::remove_dir_all(&certs);
-        assert!(got.iter().all(|&v| v == x + y), "add_bits {x}+{y} = {got:?}, want {}", x + y);
+        assert!(
+            got.iter().all(|&v| v == x + y),
+            "add_bits {x}+{y} = {got:?}, want {}",
+            x + y
+        );
     }
 
     /// Networked `sum_tree` over the committee matches the plaintext sum.
@@ -247,7 +269,9 @@ mod tests {
             let tri = triples[idx].clone();
             tasks.push(tokio::spawn(async move {
                 let mut tape = Tape::new(0);
-                let s = sum_tree(&p, &mut tape, &my_vals, &tri, t).await.expect("sum_tree");
+                let s = sum_tree(&p, &mut tape, &my_vals, &tri, t)
+                    .await
+                    .expect("sum_tree");
                 open_int(&p, 50_000, &s, t).await.expect("open")
             }));
         }
@@ -256,6 +280,9 @@ mod tests {
             got.push(task.await.expect("join"));
         }
         let _ = std::fs::remove_dir_all(&certs);
-        assert!(got.iter().all(|&v| v == want), "sum_tree = {got:?}, want {want}");
+        assert!(
+            got.iter().all(|&v| v == want),
+            "sum_tree = {got:?}, want {want}"
+        );
     }
 }

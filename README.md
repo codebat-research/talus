@@ -24,44 +24,50 @@ To build and run TALUS you need a recent stable Rust toolchain, which you can in
 minutes; later runs start in seconds.
 
 ```sh
-cargo run --release --example quickstart
+cargo quickstart
 ```
 
-This runs everything in one process with simulated parties (no network, no fixture): the
-dealer-free key-generation protocol for a 3-of-5 committee at ML-DSA-65 (this process computes
-every party's part), preprocessing attempts until one passes the clearance check, the two
-online rounds for a fixed message, and verification with the crate's FIPS 204 verifier.
-Round 1 checks the commitment to the `w1` that preprocessing stored, and all echo digests are
-computed in this process, so here that check cannot fail. Other settings:
-`-- --t 2 --n 3 --level 44` (levels 44, 65, 87; `n >= 2t-1`). Output of one run (3 cores;
-set `RAYON_NUM_THREADS` to limit cores):
+This runs the protocol in one process: every member of a 3-of-5 committee at ML-DSA-65 runs on
+its own thread, connected by an in-process network, and runs the same protocol steps
+(`talus_mpc::protocol`) as a networked member, driven by `talus_mpc::attempt`. Key generation
+is the dealer-free protocol computed in this one process (a test fixture that holds every
+share). Each signing attempt runs every member's preprocessing (verified Beaver triples and
+daBits, each member's nonce contribution with its range check, the full-field masks, the masked
+opening, the exact FIPS 204 decomposition on shares and the clearance bit) and, if the
+clearance bit is 1, the entry and the two online rounds; the signature is verified with the
+crate's FIPS 204 verifier.
+
+Options go straight after the alias, which already ends in `--`: `cargo quickstart --t T` for
+a T-of-(2T-1) committee with T in 2, 3, 5, 10 (other committees are refused with exit status
+2), `--seed U64` for a reproducible test run, `--iter K` to sign K times. Without the alias:
+`cargo run --release -p talus-mpc --example quickstart -- --t T`.
+
+This version supports ML-DSA-65 only; ML-DSA-44 and ML-DSA-87 are not supported (the quick
+start's `--level 44` and `--level 87` are refused with exit status 2 before any work). Only the
+3-of-5 committee matches the configuration measured in the paper; the other committees are
+validated by the derivation of their parameters plus functional tests.
+
+Output of `cargo quickstart --seed 1` on an AMD Ryzen 7 7800X3D (Windows 11, Rust 1.98.1),
+measured while other programs kept the machine at about 70 % CPU:
 
 ```text
-TALUS quick start (one process, simulated parties, no network)
-  parameters : ML-DSA-65, threshold T = 3, committee n = 5
-  rng        : ChaCha20 seeded from OS entropy
-  message    : "hello TALUS"
-[keygen]     dealer-free DKG done; public key 1952 bytes (0.4 s)
-             signing quorum S = [1, 2, 3]
-[preprocess] attempt 1: failed clearance, discarded (0.0 s)
-[preprocess] attempt 2: failed clearance, discarded (0.0 s)
-[preprocess] attempt 3: failed clearance, discarded (0.0 s)
-[preprocess] attempt 4: passed clearance (12.3 s)
-[online]     round 1 done: w1 opened and checked, echo digests agree
-[online]     round 2 done: 3 partial responses aggregated (0.0 s)
-             preprocessing wall time for this entry: 12.3 s
-[result]     signature 3309 bytes (FIPS 204 encoding)
-             verify: accepted
-             tampered message: rejected
-             preprocessing attempts: 4 raw, 0 online rejection(s)
-             total wall time: 12.7 s
+TALUS quick start (one process, one thread per member, in-process network)
+  committee  : 3-of-5, ML-DSA-65
+  randomness : TEST seed 1 (reproducible; every share follows from it)
+[keygen]     0.47 s (public key 1952 bytes)
+[attempt 0]  5.41 s : clearance bit 0, discarded; at most 48951772 B sent by one member
+[attempt 1]  5.54 s : clearance bit 0, discarded; at most 48951772 B sent by one member
+[attempt 2]  5.35 s : signed; at most 48991285 B sent by one member
+[signature]  3309 bytes, FIPS 204 verify: true
+             a tampered message is rejected
+             total wall time: 16.78 s
 ```
 
-Times are wall time of this single-process simulation, not networked latency. To save time,
-the simulation decides each candidate in plaintext first and runs the simulated multi-party
-preprocessing only for the one that passes, so failed attempts look instant. In a real
-deployment every candidate goes through the full offline computation. The networked harness
-is described [below](#running-the-end-to-end-harness).
+Times are wall times of one process running every member on this machine's cores, not
+networked latency. Every attempt costs the full preprocessing, whether it signs or not; about
+one attempt in three passes the clearance bit. The byte counts are message payloads between
+members, without the framing of the networked harness. The networked harness is described
+[below](#running-the-end-to-end-harness).
 
 The workspace defines short aliases in `.cargo/config.toml`: `cargo quickstart` (the command
 above; options go straight after it), `cargo test-fast` and `cargo e2e` (see below).
@@ -76,7 +82,8 @@ TALUS moves that key-dependent check offline, before the message arrives. A prep
 committee of `2T-1` members prepares candidate nonces in advance and keeps only those that pass
 a boundary-clearance test (BCC). Signing then takes **two online rounds** between a quorum of
 `T` members, and the output is an ordinary ML-DSA signature that **verifies under an
-unmodified FIPS 204 verifier**. ML-DSA-44, -65 and -87 are supported.
+unmodified FIPS 204 verifier**. This version of the code supports ML-DSA-65 only; ML-DSA-44
+and ML-DSA-87 are not supported.
 
 Signing can still fail online: the usual ML-DSA norm and hint checks run after Round 2 and can
 reject an attempt. A rejected attempt uses up its preprocessed entry, and signing retries with a
@@ -98,20 +105,22 @@ These limits apply to this code and to the current analysis.
 - **Abort without identification.** A misbehaving party can make a run abort, and the protocol
   does not identify who caused it. The `blame` module in `talus-mpc` is engineering code
   outside the paper's claims.
-- **What the code runs.** `talus-core` and `talus-mpc` simulate all parties in one process.
-  Several steps there are semi-honest or shortcut: Beaver triples are dealt in-process,
-  multiplications in daBit and key generation are not checked, `w1` is reconstructed in the
-  clear and re-shared, and failing candidates are rejected by a plaintext pre-check. Checks
-  against misbehaving parties run between separate processes only in the networked harness
-  (nonce range check, checked openings, verified triples and daBits, commitment echo, durable
-  ledger), and no proof covers them.
+- **What the code runs.** `talus-mpc` runs each member's protocol steps over a transport: in
+  one process, one thread per member (the quick start), or in separate processes on an mTLS
+  mesh (the networked harness). Every signing attempt runs the checks against misbehaving
+  members that the code has: Beaver triples and daBits generated by the members with their
+  checks, each member's nonce range check, checked openings, the masked opening and the exact
+  decomposition on shares, the commitment echo and the one-use ledger (durable in the
+  harness, in memory in the quick start). Key generation is not distributed: one process
+  computes every party's share, and its multiplications are not checked. Some gates are only
+  semi-honest (next item), and no proof covers the checks as implemented.
 - **Not maliciously secure as implemented.** Several MPC gates are only semi-honest secure, and
   the code does not deliver full malicious security or identifiable abort. The implemented
   checks detect: an opening share off the sharing polynomial (checked openings abort), a nonce
-  coefficient outside its range (harness), errors in the generated triples and daBits
-  (harness), an equivocated or altered `w1` row reveal (harness), coordinator equivocation on
-  the echoed values, nonce reuse (ledger), and any bad partial response, which makes the
-  mandatory final verification fail. None of these identifies the party at fault.
+  coefficient outside its range, errors in the generated triples and daBits, an equivocated or
+  altered `w1` row reveal (these three in the harness and in the quick start), coordinator
+  equivocation on the echoed values, nonce reuse (ledger), and any bad partial response, which
+  makes the mandatory final verification fail. None of these identifies the party at fault.
 
 ## Test-only parts
 
@@ -123,8 +132,9 @@ derivable key. Every process computes all five key shares itself; the harness do
 generation between the parties, and it therefore does not demonstrate key-share isolation.
 That is acceptable for a benchmark and for nothing else.
 
-The library and the quick start compute all parties in one process. The quick start decides
-failing candidates in plaintext, and its Round-1 consistency check cannot fail there.
+The quick start runs all members in one process, one thread each, and holds every key share
+there. Every attempt runs the full preprocessing, and Round 1 runs the same checks as in the
+networked harness.
 
 In the harness, Beaver triples and daBits are generated by the five parties over the mesh
 before each attempt, not by a dealer. Triples come from double sharings with a public-coin
@@ -132,7 +142,8 @@ product check. daBits come from three supplier parties, with audit, bucket and a
 checks, and are combined by XOR. This generator is not part of the paper's analysis, and its
 privacy and malicious security are not tested. The non-default test variants
 (`--mask-mode five`, `--ncheck masked` or `dp`) still use a party-1 daBit dealer and seeded
-triple pools; `--profile os-model` refuses them. Production distributed key generation, a
+triple pools; `--profile os-model` refuses them, and a default build of `networked_party` (below)
+does not contain them. Production distributed key generation, a
 corrupt coalition, and deployment-grade setup, storage and networking are not covered either.
 
 The demo binaries can derive party identity keys from public data (`--test-identities`), and
@@ -144,7 +155,7 @@ deployment trust model.
 | Crate | Contents |
 |---|---|
 | `talus-core` | Ring arithmetic, ML-DSA building blocks, the BCC predicate, a plaintext CEF reference used by tests, Shamir sharing |
-| `talus-mpc` | The MPC protocol as a single-process reference (all parties simulated in one process): dealer-free key generation, preprocessing, conversion and clearance on shares, two-round signing, nonce ledger |
+| `talus-mpc` | The MPC protocol: the protocol steps (`protocol`, one party per call over a `Transport`), the driver of a signing attempt (`attempt`), one member's preprocessing (`preprocessing`), a whole committee in one process (`local`), dealer-free key generation (single process), nonce ledgers. The former single-process path is `legacy_cef`, built only with the feature `legacy-cef` |
 | `talus-bench` | Networked mTLS mesh, networked MPC gadgets, the end-to-end harness, and a coordinator/signer demo |
 
 `acvp-vectors/` holds ML-DSA test vectors from the NIST ACVP-Server (JSON, public domain), used
@@ -161,7 +172,8 @@ this crate's own verifier.
 
 ## Build and test
 
-Requires a recent stable Rust toolchain (tested with rustc 1.98.1).
+Requires a recent stable Rust toolchain (tested with rustc 1.98.1). The minimum supported Rust
+version is 1.88 (`rust-version` in `Cargo.toml`).
 
 ```sh
 cargo build --release
@@ -172,8 +184,14 @@ There are two test tiers:
 
 | Tier | Command | Scope | Time here (3 cores) |
 |---|---|---|---|
-| Fast | `cargo test-fast` (= `cargo test --release -p talus-core -p talus-mpc`) | 205 tests: ML-DSA building blocks, ACVP vectors, MPC protocol | about 40 s after the build |
-| Full | `cargo test --workspace --release` | adds the `talus-bench` networked tests (localhost mTLS mesh, demo binaries) | about 9 min including the build |
+| Fast | `cargo test-fast` (= `cargo test --release -p talus-core -p talus-mpc`) | 306 tests: ML-DSA building blocks, ACVP vectors, MPC protocol, signing in one process | about 70 s after the build |
+| Full | `cargo test --workspace --release` | 439 tests: adds the `talus-bench` networked tests (localhost mTLS mesh) | about 13 min including the build (one build job) |
+
+The tests of the coordinator/signer demo need the feature `legacy-cef` (see below).
+
+Formatting is checked with `scripts/fmt.sh --check` (rustfmt on every file except the frozen paper
+binaries, which must stay byte-identical; do not run `cargo fmt` on the whole workspace). CI also
+fails on a clippy warning outside the frozen binaries and runs `cargo deny` and `cargo audit`.
 
 Notes:
 
@@ -239,7 +257,8 @@ grep -h 'PARTY' party*.log
 ```
 
 `gen_bound_fixture_v441` writes `fixture/p<i>/` (per-party PEM files), `fixture/talus65.toml`
-and its SHA3-256 pin `fixture/pin65.txt` (and the same for ML-DSA-44). The switches above run
+and its SHA3-256 pin `fixture/pin65.txt` (the frozen generator also writes an ML-DSA-44
+fixture, which this version does not sign with). The switches above run
 the full ML-DSA-65 size (1536 coordinates, 1280 nonce coefficients). `--profile os-model` uses
 OS randomness for all private streams and requires `--ncheck nq --qmask`;
 `--profile test-deterministic` is for tests only.
@@ -257,14 +276,45 @@ Run `--help` for the remaining switches; most of them inject faults for negative
 The scripts that drove the paper's measurement batches (orchestration, analysis and the
 independent verifier) are not in this repository.
 
+### The networked binary on the library
+
+`networked_party` (in `crates/talus-bench/src/bin/`) runs the same pipeline as `e2e_v651_tags`,
+one process per party, but every protocol step is the library's (`talus_mpc::protocol`, driven by
+`talus_mpc::attempt` and `talus_mpc::preprocessing`). It takes the same switches and prints the
+same result lines. At 3-of-5 under the test profile its transcript and signature are byte for
+byte those of the frozen harness (the harness golden test). The committee size and threshold come
+from the configuration file (`[committee] parties`, `threshold`), the signing set from
+`--signing-set` (default: the `T` smallest ids). It accepts ML-DSA-65 with a T-of-(2T-1)
+committee for T in 2, 3, 5, 10, and refuses any other committee or level before it connects.
+
+A default build (`cargo build --release -p talus-bench --bin networked_party`) runs only
+`--profile os-model` on the measured configuration. The deterministic test profile, the test
+variants and the test fixtures exist only in a build with the test-only feature
+`test-deterministic`, which the features `fault-injection` and `raw-transcript` and
+`--all-features` also turn on; such a binary is for tests only.
+
+One signed attempt per committee, all parties as separate processes on one machine over
+localhost (an AMD Ryzen 7 7800X3D, Windows 11), `--profile os-model`:
+
+| Committee | Wall time of the signed attempt | Memory of all parties |
+|---|---|---|
+| 2-of-3 | 4.5 s | 140 MB |
+| 5-of-9 | 13.1 s | 494 MB |
+| 10-of-19 | 76.7 s | 2.5 GB |
+
+These are single functional runs, not benchmarks; each exported signature verifies with the
+crate's FIPS 204 verifier and fails on a changed message. Only the 3-of-5 committee matches the
+configuration measured in the paper.
+
 ### Coordinator/signer demo
 
 `setup`, `distributed_setup`, `distributed_coordinator` and `distributed_signer` are an older
-demo of the library API over mTLS (a coordinator and signers as separate processes). `setup`
-runs key generation and preprocessing for all parties in one process and writes each party's
-state to disk, so the demo starts from a trusted setup. `distributed_setup` takes its Beaver
-triples from a pool dealt with a public seed. They are
-exercised by the `talus-bench` integration tests. They are not the end-to-end harness above.
+demo of the library's former single-process path over mTLS (a coordinator and signers as
+separate processes). It is built only with the feature `legacy-cef`
+(`cargo build --release -p talus-bench --features legacy-cef`), as are its integration tests.
+`setup` runs key generation and preprocessing for all parties in one process and writes each
+party's state to disk, so the demo starts from a trusted setup. `distributed_setup` takes its
+Beaver triples from a pool dealt with a public seed. They are not the end-to-end harness above.
 
 ## Benchmarks
 
@@ -272,47 +322,68 @@ The paper's measurements come from the networked harness above plus orchestratio
 are not in this repository. The commands below measure this repository's code on your machine;
 their numbers are wall times of the reference implementation, not the paper's figures.
 
-**Single process, one command.** The quick start example takes the committee shape, the level
-and an iteration count, and prints mean wall times over the signatures:
+**Single process, one command.** The quick start takes the threshold and an iteration count and
+prints the wall time and the bytes of every attempt:
 
 ```sh
-cargo quickstart --t 3 --n 5 --level 65 --iter 10
+cargo quickstart --t 3 --iter 10
 ```
 
-It reports raw preprocessing attempts per signature, preprocessing time per signature, the
-passing attempt alone, and the in-process online rounds. All parties run in one process, so
-these are simulation costs, not networked latencies (see the note under Quick start about
-rejected attempts).
+All members run in one process, so these are costs of one machine running every member, not
+networked latencies. One run per committee (`--seed 1`) on
+an AMD Ryzen 7 7800X3D (Windows 11, Rust 1.98.1), measured while other programs kept the
+machine at about 70 % CPU (expect lower times on an idle machine):
 
-Results of `cargo quickstart --t 3 --n 5 --level L --iter 5` on an AMD Ryzen 7 7800X3D,
-Windows 11, Rust 1.98.1, with three worker threads (`RAYON_NUM_THREADS=3`):
+| Committee | Wall time per attempt | Payload bytes sent by one member per attempt | Expected total (3.2 attempts) | Attempts in this run |
+|---|---|---|---|---|
+| 2-of-3 | 3.8 s | 26.3 MB | 12 s | 1 (4.0 s) |
+| 3-of-5 | 5.4 s | 49.0 MB | 17 s | 3 (16.8 s) |
+| 5-of-9 | 11.2 s | 100.9 MB | 36 s | 10 (113.3 s) |
+| 10-of-19 | 46.1 s | 284.2 MB | 148 s | 3 (148.8 s) |
 
-| Level | Public key | Signature | One preprocessing run | Runs per signature (mean of 5) | Online rounds 1-2 (in process) |
-|---|---|---|---|---|---|
-| ML-DSA-44 | 1312 B | 2420 B | 6.8 s | 3.0 | 0.3 ms |
-| ML-DSA-65 | 1952 B | 3309 B | 9.9 s | 3.2 | 0.5 ms |
-| ML-DSA-87 | 2592 B | 4627 B | 13.5 s | 2.4 | 0.7 ms |
+10-of-19 needs about 2.5 GB of memory in one process. The seed decides how many attempts a run
+takes (10 at 5-of-9 with this seed is an unlucky draw), so compare the expected totals.
+The public key is 1952 B and the signature 3309 B (ML-DSA-65). An attempt that the clearance bit
+rejects costs as much as one that signs; the expected number of attempts per signature is about
+3.2 (see `scripts/bcc_rate.py`).
 
-Online signing is always two rounds. The online column excludes the network; a deployment adds
-two network round trips. In this simulation a failing preprocessing run is decided directly and
-costs almost nothing, so only the passing run is timed; in a deployment every run costs the full
-time shown. The expected number of runs per signature is about 2.3, 3.2 and 2.6 for the three
-levels (see `scripts/bcc_rate.py`).
-
-**Criterion.** `crates/talus-bench/benches/mpc_bench.rs` benchmarks the same two steps for
-T = 2, 3, 5, 10, 20 with a committee of n = 2T-1 at each level. Select one cell with a filter,
-since every preprocessing iteration takes seconds (the second command below ran for about
-2.5 minutes here on 3 cores):
+**Criterion.** `crates/talus-bench/benches/mpc_bench.rs` benchmarks one signing attempt (every
+member's preprocessing and, when the clearance bit is 1, the online rounds) at ML-DSA-65 for
+T = 2, 3, 5, 10 with a committee of n = 2T-1. Select one cell with a filter, since every
+iteration takes seconds:
 
 ```sh
-cargo bench -p talus-bench --bench mpc_bench -- mpc_online_sign_65/T/3
-cargo bench -p talus-bench --bench mpc_bench -- mpc_preprocess_65/T/3
+cargo bench -p talus-bench --bench mpc_bench -- protocol_attempt_65/T/3
 ```
+
+Criterion's mean for one attempt here, under the same load: 3.6 s at T = 2, 5.3 s at T = 3,
+11.2 s at T = 5 and 46 s at T = 10 (the T = 10 cell runs for about 9 minutes).
 
 **Networked.** `scripts/e2e_localhost.sh` prints party 1's `prep_ms` and `prep_bytes` fields
 for one localhost run of the five-party ML-DSA-65 harness. The full result lines, including
 `gen_ms` / `gen_bytes` for the multi-party generation of triples and daBits, are in the party
 logs.
+
+Measured on localhost, one machine (an AMD Ryzen 7 7800X3D, Windows 11, other programs at about
+8 % CPU), ML-DSA-65, means ± sd over the runs shown: `networked_party` from a default build,
+`--profile os-model` with the switches of `scripts/e2e_localhost.sh`, one process per member
+(pinned to 12 of the 16 logical CPUs), a fresh test PKI and one attempt per run:
+
+| Committee | Preprocessing per run | Bytes sent by one member | Online round 1 | Online round 2 | Runs / signed |
+|---|---|---|---|---|---|
+| 2-of-3 | 2.20 ± 0.04 s | 26.3 MB | 7.6 ± 0.7 ms | 0.8 ± 0.5 ms | 12 / 7 |
+| 3-of-5 | 2.94 ± 0.04 s | 49.0 MB | 12.4 ± 1.4 ms | 0.8 ± 0.5 ms | 20 / 8 |
+| 5-of-9 | 5.44 ± 0.07 s | 101.0 MB | 22.3 ± 4.1 ms | 2.3 ± 1.3 ms | 14 / 3 |
+| 10-of-19 | 23.5 ± 3.2 s | 284.4 MB | 58.1 ± 4.0 ms | 4.6 ± 2.8 ms | 12 / 8 |
+
+Preprocessing is party 1's `gen_ms + prep_ms` (generation of triples and daBits, then the
+attempt's offline step); bytes are `gen_bytes + prep_bytes`, the largest over the members; the
+online rounds are party 1's `round1_ms` and `round2_ms` on the signed runs (round 1 includes the
+fsync of the one-use ledger entry). At 10-of-19, 19 processes share 12 CPUs: the slowest
+member's preprocessing is 30.6 ± 0.4 s, and all members together peak at about 2.6 GB of memory.
+Control: the frozen harness `e2e_v651_tags` at 3-of-5, run alternately with `networked_party`
+in the same session, gave 3.49 ± 0.05 s, 49.0 MB, 12.6 ± 1.2 ms and 1.15 ± 0.35 ms (20 runs,
+10 signed). Localhost has no network delay.
 
 **Clearance pass rate.** `python scripts/bcc_rate.py` prints the BCC pass rate per level in the
 uniform-w model (closed form `(1 - 2*beta/alpha)^(k*256)`: 0.4321, 0.3166 and 0.3912 for

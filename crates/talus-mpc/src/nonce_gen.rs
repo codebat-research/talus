@@ -42,81 +42,103 @@ pub struct PooledNonce<P: MlDsaLevel> {
     pub contrib_shares: Vec<HashMap<PartyId, P::S1Vec>>,
 }
 
-/// Run the nonce DKG over a committee of `committee_size` members, binding the
-/// pooled nonce to the signing quorum `quorum` (|quorum| = `threshold`).
-pub fn nonce_dkg<P: MlDsaLevel>(
-    committee_size: usize,
-    quorum: &[PartyId],
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> PooledNonce<P> {
-    assert!(committee_size >= 2 * threshold - 1, "committee needs |C| >= 2T-1");
-    assert_eq!(quorum.len(), threshold, "quorum size must equal the threshold");
+test_pub! {
+    /// Run the nonce DKG over a committee of `committee_size` members, binding the
+    /// pooled nonce to the signing quorum `quorum` (|quorum| = `threshold`).
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn nonce_dkg<P: MlDsaLevel>(
+        committee_size: usize,
+        quorum: &[PartyId],
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> PooledNonce<P> {
+        assert!(
+            committee_size >= 2 * threshold - 1,
+            "committee needs |C| >= 2T-1"
+        );
+        assert_eq!(
+            quorum.len(),
+            threshold,
+            "quorum size must equal the threshold"
+        );
 
-    // Restricted box [-bound+1, bound], bound = floor(gamma1/|C|): the |C|-party
-    // sum then stays in [-gamma1+|C|, gamma1] ⊆ [-gamma1+1, gamma1].
-    let bound = P::GAMMA1 / committee_size as u32;
-    let span = 2 * bound; // number of admissible values in the box
+        // Restricted box [-bound+1, bound], bound = floor(gamma1/|C|): the |C|-party
+        // sum then stays in [-gamma1+|C|, gamma1] ⊆ [-gamma1+1, gamma1].
+        let bound = P::GAMMA1 / committee_size as u32;
+        let span = 2 * bound; // number of admissible values in the box
 
-    let mut shares: HashMap<PartyId, P::S1Vec> =
-        quorum.iter().map(|&i| (i, P::s1_zero())).collect();
-    // Each committee member's OWN contribution yhat_h (its private local value).
-    let mut contributions: Vec<P::S1Vec> =
-        (0..committee_size).map(|_| P::s1_zero()).collect();
-    // Per-member committee sharing of yhat_h from the SAME g_h (the committee-binding input).
-    let mut contrib_shares: Vec<HashMap<PartyId, P::S1Vec>> = (0..committee_size)
-        .map(|_| (1..=committee_size as u32).map(|j| (j, P::s1_zero())).collect())
-        .collect();
+        let mut shares: HashMap<PartyId, P::S1Vec> =
+            quorum.iter().map(|&i| (i, P::s1_zero())).collect();
+        // Each committee member's OWN contribution yhat_h (its private local value).
+        let mut contributions: Vec<P::S1Vec> = (0..committee_size).map(|_| P::s1_zero()).collect();
+        // Per-member committee sharing of yhat_h from the SAME g_h (the committee-binding input).
+        let mut contrib_shares: Vec<HashMap<PartyId, P::S1Vec>> = (0..committee_size)
+            .map(|_| {
+                (1..=committee_size as u32)
+                    .map(|j| (j, P::s1_zero()))
+                    .collect()
+            })
+            .collect();
 
-    // Evaluate a polynomial at point x (mod q).
-    let eval = |poly: &[u32], x: u32| -> u32 {
-        let mut val = 0u64;
-        let mut xp = 1u64;
-        for &a in poly {
-            val = (val + a as u64 * xp) % Q as u64;
-            xp = (xp * x as u64) % Q as u64;
-        }
-        val as u32
-    };
+        // Evaluate a polynomial at point x (mod q).
+        let eval = |poly: &[u32], x: u32| -> u32 {
+            let mut val = 0u64;
+            let mut xp = 1u64;
+            for &a in poly {
+                val = (val + a as u64 * xp) % Q as u64;
+                xp = (xp * x as u64) % Q as u64;
+            }
+            val as u32
+        };
 
-    for h in 0..committee_size {
-        for l in 0..P::L {
-            for c in 0..N {
-                // yhat_h coefficient, uniform on [-bound+1, bound], centered mod q.
-                let r = rng.gen_range(0..span) as i64;
-                let centered = r - (bound as i64 - 1); // in [-bound+1, bound]
-                let free = ((centered % Q as i64 + Q as i64) % Q as i64) as u32;
-                contributions[h].poly_mut(l).coeffs[c] = free;
+        for h in 0..committee_size {
+            for l in 0..P::L {
+                for c in 0..N {
+                    // yhat_h coefficient, uniform on [-bound+1, bound], centered mod q.
+                    let r = rng.gen_range(0..span) as i64;
+                    let centered = r - (bound as i64 - 1); // in [-bound+1, bound]
+                    let free = ((centered % Q as i64 + Q as i64) % Q as i64) as u32;
+                    contributions[h].poly_mut(l).coeffs[c] = free;
 
-                // degree-(threshold-1) sharing polynomial with free term `free`.
-                let mut poly = vec![free];
-                for _ in 1..threshold {
-                    poly.push(rand_mod_q(rng));
-                }
+                    // degree-(threshold-1) sharing polynomial with free term `free`.
+                    let mut poly = vec![free];
+                    for _ in 1..threshold {
+                        poly.push(rand_mod_q(rng));
+                    }
 
-                // Accumulate g_h(i) into yhat_i for each i in S (the quorum aggregate).
-                for &i in quorum {
-                    let s = shares.get_mut(&i).unwrap();
-                    let cur = s.poly(l).coeffs[c] as u64;
-                    s.poly_mut(l).coeffs[c] = ((cur + eval(&poly, i) as u64) % Q as u64) as u32;
-                }
-                // Store the per-member committee sharing g_h(j) for j in 1..=|C|
-                // (the SAME g_h — not a fresh sharing).
-                for j in 1..=committee_size as u32 {
-                    contrib_shares[h].get_mut(&j).unwrap().poly_mut(l).coeffs[c] = eval(&poly, j);
+                    // Accumulate g_h(i) into yhat_i for each i in S (the quorum aggregate).
+                    for &i in quorum {
+                        let s = shares.get_mut(&i).unwrap();
+                        let cur = s.poly(l).coeffs[c] as u64;
+                        s.poly_mut(l).coeffs[c] = ((cur + eval(&poly, i) as u64) % Q as u64) as u32;
+                    }
+                    // Store the per-member committee sharing g_h(j) for j in 1..=|C|
+                    // (the SAME g_h — not a fresh sharing).
+                    for j in 1..=committee_size as u32 {
+                        contrib_shares[h].get_mut(&j).unwrap().poly_mut(l).coeffs[c] = eval(&poly, j);
+                    }
                 }
             }
         }
-    }
 
-    PooledNonce { quorum: quorum.to_vec(), shares, contributions, contrib_shares }
+        PooledNonce {
+            quorum: quorum.to_vec(),
+            shares,
+            contributions,
+            contrib_shares,
+        }
+    }
 }
 
 /// Reconstruct the pooled nonce `y = G(0)` from the quorum's shares (Lagrange at
 /// `0` over `S`). Only the bound quorum `S` can do this.
 pub fn reconstruct_nonce<P: MlDsaLevel>(pooled: &PooledNonce<P>) -> P::S1Vec {
     let ids = &pooled.quorum;
-    let lams: Vec<u32> = ids.iter().map(|&i| lagrange_coefficient(i, ids).unwrap()).collect();
+    let lams: Vec<u32> = ids
+        .iter()
+        .map(|&i| lagrange_coefficient(i, ids).unwrap())
+        .collect();
     let mut y = P::s1_zero();
     for l in 0..P::L {
         for c in 0..N {
@@ -168,7 +190,7 @@ mod tests {
             for c in 0..N {
                 let v = centered(y.poly(l).coeffs[c]);
                 assert!(
-                    v >= -g1 + 1 && v <= g1,
+                    v > -g1 && v <= g1,
                     "pooled nonce coeff {v} outside [-gamma1+1, gamma1]"
                 );
                 if v > 0 {
@@ -179,7 +201,10 @@ mod tests {
                 }
             }
         }
-        assert!(saw_pos && saw_neg, "pooled nonce looks degenerate (all one sign)");
+        assert!(
+            saw_pos && saw_neg,
+            "pooled nonce looks degenerate (all one sign)"
+        );
     }
 
     #[test]

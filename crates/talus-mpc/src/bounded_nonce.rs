@@ -75,7 +75,7 @@ fn commit_known_edabit(
         // Real Z_q sharing of the same known bit (independent child RNG).
         let child = ChaCha20Rng::seed_from_u64(rng.next_u64());
         let arith_i = mpc::share_scalar(b as u32, threshold, n, child)?;
-        let term = mpc::scalar_mul(&arith_i, (1u64 << i % 32) as u32 % Q);
+        let term = mpc::scalar_mul(&arith_i, (1u64 << (i % 32)) as u32 % Q);
         arith = Some(match arith {
             None => term,
             Some(a) => mpc::add(&a, &term),
@@ -103,10 +103,15 @@ fn prove_coord_in_box(
     // Input contract: the flag sharing must carry exactly the committee points 1..=n at which
     // `commit_known_edabit` dealt the bits (`bshare` uses points 1..=n); then a checked, typed opening
     // over ALL n shares (previously an unchecked interpolation of the first T shares).
-    let n8 = u8::try_from(n)
-        .map_err(|_| TalusError::InvalidParameter("bounded-nonce: committee size exceeds GF(2^8) points"))?;
+    let n8 = u8::try_from(n).map_err(|_| {
+        TalusError::InvalidParameter("bounded-nonce: committee size exceeds GF(2^8) points")
+    })?;
     let expected: Vec<u8> = (1..=n8).collect();
-    crate::cef_and::check_points_exact(&oor_sh, &expected, "bounded-nonce: flag points != committee")?;
+    crate::cef_and::check_points_exact(
+        &oor_sh,
+        &expected,
+        "bounded-nonce: flag points != committee",
+    )?;
     let oor = crate::cef_and::bopen_bit(&oor_sh, threshold)?; // checked + typed over all n shares
     Ok((oor == 0, arith))
 }
@@ -118,7 +123,9 @@ fn prove_coord_in_box(
 /// (Ids `1..=n < Q` are automatically nonzero and distinct in the field.)
 fn check_full_committee(s: &Shares, threshold: usize, n: usize) -> Result<()> {
     if threshold < 1 {
-        return Err(TalusError::InvalidParameter("bounded-nonce: threshold must be >= 1"));
+        return Err(TalusError::InvalidParameter(
+            "bounded-nonce: threshold must be >= 1",
+        ));
     }
     if threshold > n / 2 + n % 2 {
         // Reject n < 2T-1. `n/2 + n%2 == ceil(n/2)`, so `threshold > ceil(n/2)` <=>
@@ -152,75 +159,87 @@ fn check_full_committee(s: &Shares, threshold: usize, n: usize) -> Result<()> {
     Ok(())
 }
 
-/// Prove one coordinate is in-box AND **bind** the edaBit-committed value to the
-/// caller's `Z_q` sharing `nonce_share` of that coordinate (the sharing carried
-/// downstream, e.g. the DKG `[yhat_h]`). Entry validation (`check_full_committee`)
-/// enforces `T>=1`, `n>=2T-1`, and the full designated committee on `nonce_share` and
-/// on the edaBit sharing, plus that the two are aligned (same ids, same order) BEFORE
-/// they are subtracted. Then two on-shares checks:
-///   * **range**: `sv <= span-1` via the real `F_BitLTC` (opens only the 1-bit flag).
-///     On a range REJECT this **short-circuits** and the difference is NOT opened.
-///   * **binding**: `nonce_share + (bound-1) - [sv]`, opened with the honest-majority
-///     consistency check ([`mpc::open_checked`], correct-or-abort, abort-on-failure),
-///     must be `0`, i.e. `nonce_coord + (bound-1) == sv (mod q)`.
-///
-/// Accept iff both. The binding REJECTS the far-alias residual the range check alone
-/// misses (low `l` bits alias in-box while the `Z_q` value is out-of-box:
-/// `sv = shift mod 2^l` passes range, but the difference is `shift - sv`, a nonzero
-/// multiple of `2^l`), and rejects a proof whose edaBit commits a **different** value
-/// than the nonce sharing.
-///
-/// ## Revealed content & privacy — RESTRICTED analysis; full proof is an OPEN obligation
-/// Public outputs: (i) the 1-bit range flag; (ii) ONLY on range-accept, the opened
-/// value `d = nonce_coord + (bound-1) - sv (mod q)`. A restricted analysis of the
-/// public RESULT: an honest in-box prover has `shift = centered + (bound-1) ∈
-/// [0, span-1] ⊂ [0, 2^l)`, so `sv = shift` and `d = 0` independently of the honest
-/// value; a corrupt prover's `d` is a function of adversary-chosen inputs. This is
-/// **NOT a completed simulatability proof**: a full proof must additionally (a)
-/// establish that the two fixed shared secrets ARE the prover's known inputs (not
-/// inferred from "it can submit shares"), and (b) reproduce the opened shares, the
-/// inconsistency/missing-piece aborts, and their JOINT distribution with the prior
-/// edaBit/sharing transcript. Privacy therefore remains an OPEN obligation, not closed
-/// by these tests. `open_checked` provides only consistency detection
-/// (abort-on-failure) — NOT a privacy guarantee and NOT attribution.
-///
-/// NOTE: this is a per-coordinate REFERENCE check, not yet wired into
-/// `prove_bounded_nonce` (which still runs the range-only path and discards the
-/// edaBit arith form). Feeding each DKG per-coordinate sharing as `nonce_share` from
-/// the committee/preprocess entry — with an integration test that walks that path —
-/// is remaining work.
-pub fn prove_coord_in_box_bound(
-    raw: u32,
-    nonce_share: &Shares,
-    bound: i64,
-    span: u64,
-    l: usize,
-    threshold: usize,
-    n: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<bool> {
-    check_full_committee(nonce_share, threshold, n)?; // enforce the correct-or-abort premise
-    let centered = if raw > Q / 2 { raw as i64 - Q as i64 } else { raw as i64 };
-    let shift = centered + (bound - 1);
-    let sv = (shift.rem_euclid(1i64 << l)) as u64;
-    let (range_ok, sv_arith) = prove_coord_in_box(sv, span, l, threshold, n, rng)?;
-    if !range_ok {
-        return Ok(false); // range reject: short-circuit, do NOT open the difference
+test_pub! {
+    /// Prove one coordinate is in-box AND **bind** the edaBit-committed value to the
+    /// caller's `Z_q` sharing `nonce_share` of that coordinate (the sharing carried
+    /// downstream, e.g. the DKG `[yhat_h]`). Entry validation (`check_full_committee`)
+    /// enforces `T>=1`, `n>=2T-1`, and the full designated committee on `nonce_share` and
+    /// on the edaBit sharing, plus that the two are aligned (same ids, same order) BEFORE
+    /// they are subtracted. Then two on-shares checks:
+    ///   * **range**: `sv <= span-1` via the real `F_BitLTC` (opens only the 1-bit flag).
+    ///     On a range REJECT this **short-circuits** and the difference is NOT opened.
+    ///   * **binding**: `nonce_share + (bound-1) - [sv]`, opened with the honest-majority
+    ///     consistency check ([`mpc::open_checked`], correct-or-abort, abort-on-failure),
+    ///     must be `0`, i.e. `nonce_coord + (bound-1) == sv (mod q)`.
+    ///
+    /// Accept iff both. The binding REJECTS the far-alias residual the range check alone
+    /// misses (low `l` bits alias in-box while the `Z_q` value is out-of-box:
+    /// `sv = shift mod 2^l` passes range, but the difference is `shift - sv`, a nonzero
+    /// multiple of `2^l`), and rejects a proof whose edaBit commits a **different** value
+    /// than the nonce sharing.
+    ///
+    /// ## Revealed content & privacy — RESTRICTED analysis; full proof is an OPEN obligation
+    /// Public outputs: (i) the 1-bit range flag; (ii) ONLY on range-accept, the opened
+    /// value `d = nonce_coord + (bound-1) - sv (mod q)`. A restricted analysis of the
+    /// public RESULT: an honest in-box prover has `shift = centered + (bound-1) ∈
+    /// [0, span-1] ⊂ [0, 2^l)`, so `sv = shift` and `d = 0` independently of the honest
+    /// value; a corrupt prover's `d` is a function of adversary-chosen inputs. This is
+    /// **NOT a completed simulatability proof**: a full proof must additionally (a)
+    /// establish that the two fixed shared secrets ARE the prover's known inputs (not
+    /// inferred from "it can submit shares"), and (b) reproduce the opened shares, the
+    /// inconsistency/missing-piece aborts, and their JOINT distribution with the prior
+    /// edaBit/sharing transcript. Privacy therefore remains an OPEN obligation, not closed
+    /// by these tests. `open_checked` provides only consistency detection
+    /// (abort-on-failure) — NOT a privacy guarantee and NOT attribution.
+    ///
+    /// NOTE: this is a per-coordinate REFERENCE check, not yet wired into
+    /// `prove_bounded_nonce` (which still runs the range-only path and discards the
+    /// edaBit arith form). Feeding each DKG per-coordinate sharing as `nonce_share` from
+    /// the committee/preprocess entry — with an integration test that walks that path —
+    /// is remaining work.
+    #[allow(clippy::too_many_arguments)] // the step's inputs, one argument each
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn prove_coord_in_box_bound(
+        raw: u32,
+        nonce_share: &Shares,
+        bound: i64,
+        span: u64,
+        l: usize,
+        threshold: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<bool> {
+        check_full_committee(nonce_share, threshold, n)?; // enforce the correct-or-abort premise
+        let centered = if raw > Q / 2 {
+            raw as i64 - Q as i64
+        } else {
+            raw as i64
+        };
+        let shift = centered + (bound - 1);
+        let sv = (shift.rem_euclid(1i64 << l)) as u64;
+        let (range_ok, sv_arith) = prove_coord_in_box(sv, span, l, threshold, n, rng)?;
+        if !range_ok {
+            return Ok(false); // range reject: short-circuit, do NOT open the difference
+        }
+        check_full_committee(&sv_arith, threshold, n)?;
+        // Align ids/order BEFORE subtraction (a real check, not a debug-only assert).
+        if nonce_share.len() != sv_arith.len()
+            || nonce_share
+                .iter()
+                .zip(sv_arith.iter())
+                .any(|(a, b)| a.party_id != b.party_id)
+        {
+            return Err(TalusError::InvalidParameter(
+                "bounded-nonce: nonce_share and edaBit sharing are not aligned",
+            ));
+        }
+        // Binding: raw + (bound-1) == sv (mod q)  <=>  open_checked(nonce_share + (bound-1) - [sv]) == 0.
+        // Consistency-checked open (correct-or-abort): a tampered share aborts, never forges d = 0.
+        let shifted = mpc::add_const(nonce_share, ((bound - 1).rem_euclid(Q as i64)) as u32);
+        let diff = mpc::sub(&shifted, &sv_arith);
+        Ok(mpc::open_checked(&diff, threshold)? == 0)
     }
-    check_full_committee(&sv_arith, threshold, n)?;
-    // Align ids/order BEFORE subtraction (a real check, not a debug-only assert).
-    if nonce_share.len() != sv_arith.len()
-        || nonce_share.iter().zip(sv_arith.iter()).any(|(a, b)| a.party_id != b.party_id)
-    {
-        return Err(TalusError::InvalidParameter(
-            "bounded-nonce: nonce_share and edaBit sharing are not aligned",
-        ));
-    }
-    // Binding: raw + (bound-1) == sv (mod q)  <=>  open_checked(nonce_share + (bound-1) - [sv]) == 0.
-    // Consistency-checked open (correct-or-abort): a tampered share aborts, never forges d = 0.
-    let shifted = mpc::add_const(nonce_share, ((bound - 1).rem_euclid(Q as i64)) as u32);
-    let diff = mpc::sub(&shifted, &sv_arith);
-    Ok(mpc::open_checked(&diff, threshold)? == 0)
 }
 
 /// The outcome of the bounded-nonce proof over a committee.
@@ -240,118 +259,141 @@ impl BoundedNonceProof {
     }
 }
 
-/// Prove every committee member's contribution `yhat_h` lies coordinate-wise
-/// in `[-gamma1/|C|+1, gamma1/|C|]` (preprocessing), opening only the
-/// per-member accept flag. A member with any out-of-box coordinate is flagged
-/// (short-circuits on its first bad coordinate). Honest members always accept.
-pub fn prove_bounded_nonce<P: MlDsaLevel>(
-    contributions: &[P::S1Vec],
-    committee_size: usize,
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<BoundedNonceProof> {
-    let bound = (P::GAMMA1 / committee_size as u32) as i64;
-    let span = 2 * bound as u64; // box shifted to [0, span-1]
-    let l = bits_above(span); // span < 2^l, so a first-out-of-box value is caught
+test_pub! {
+    /// Prove every committee member's contribution `yhat_h` lies coordinate-wise
+    /// in `[-gamma1/|C|+1, gamma1/|C|]` (preprocessing), opening only the
+    /// per-member accept flag. A member with any out-of-box coordinate is flagged
+    /// (short-circuits on its first bad coordinate). Honest members always accept.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn prove_bounded_nonce<P: MlDsaLevel>(
+        contributions: &[P::S1Vec],
+        committee_size: usize,
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<BoundedNonceProof> {
+        let bound = (P::GAMMA1 / committee_size as u32) as i64;
+        let span = 2 * bound as u64; // box shifted to [0, span-1]
+        let l = bits_above(span); // span < 2^l, so a first-out-of-box value is caught
 
-    let mut accept = vec![true; contributions.len()];
-    let mut blamed = Vec::new();
-    for (h, yhat) in contributions.iter().enumerate() {
-        'coords: for li in 0..P::L {
-            for c in 0..N {
-                let raw = yhat.poly(li).coeffs[c];
-                let centered = if raw > Q / 2 { raw as i64 - Q as i64 } else { raw as i64 };
-                let shift = centered + (bound - 1); // honest: [0, span-1]
-                // A member whose coefficient is grossly out of range shifts outside
-                // [0, 2^l); commit its low-l-bit view (what a cheater could deal) and
-                // let the comparison catch the [span, 2^l) band. The far-alias band is
-                // the binding's job (documented above).
-                let sv = (shift.rem_euclid(1i64 << l)) as u64;
-                let (ok, _arith) = prove_coord_in_box(sv, span, l, threshold, committee_size, rng)?;
-                if !ok {
-                    accept[h] = false;
-                    blamed.push((h as u32) + 1);
-                    break 'coords;
+        let mut accept = vec![true; contributions.len()];
+        let mut blamed = Vec::new();
+        for (h, yhat) in contributions.iter().enumerate() {
+            'coords: for li in 0..P::L {
+                for c in 0..N {
+                    let raw = yhat.poly(li).coeffs[c];
+                    let centered = if raw > Q / 2 {
+                        raw as i64 - Q as i64
+                    } else {
+                        raw as i64
+                    };
+                    let shift = centered + (bound - 1); // honest: [0, span-1]
+                                                        // A member whose coefficient is grossly out of range shifts outside
+                                                        // [0, 2^l); commit its low-l-bit view (what a cheater could deal) and
+                                                        // let the comparison catch the [span, 2^l) band. The far-alias band is
+                                                        // the binding's job (documented above).
+                    let sv = (shift.rem_euclid(1i64 << l)) as u64;
+                    let (ok, _arith) = prove_coord_in_box(sv, span, l, threshold, committee_size, rng)?;
+                    if !ok {
+                        accept[h] = false;
+                        blamed.push((h as u32) + 1);
+                        break 'coords;
+                    }
                 }
             }
         }
+        Ok(BoundedNonceProof { accept, blamed })
     }
-    Ok(BoundedNonceProof { accept, blamed })
 }
 
-/// Committee-level binding: run the range+binding check ([`prove_coord_in_box_bound`])
-/// for EVERY committee member's EVERY coordinate, using the member's committee sharing
-/// `pooled.contrib_shares[h]` (the SAME `g_h` that produced the quorum shares) as
-/// `nonce_share`. The box parameters (`bound`, `span`, `l`) are derived uniformly from
-/// `P` here, so they cannot be passed inconsistently. Returns `Ok(false)` on the FIRST
-/// member whose range or binding check fails — a discard-and-abort at the preprocess
-/// level, BEFORE decompose/CEF, so a failing candidate never reaches the signable pool —
-/// or `Ok(true)` if all pass. Honest committees always pass. Cost matches the bounded-nonce range
-/// proof (an edaBit + `F_BitLTC` per coordinate). Privacy of the opened difference remains
-/// the OPEN obligation documented on [`prove_coord_in_box_bound`].
-pub fn verify_committee_binding<P: MlDsaLevel>(
-    pooled: &PooledNonce<P>,
-    committee_size: usize,
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<bool> {
-    // Validate the OUTER containers BEFORE indexing (else an empty committee vacuously
-    // passes, a missing map entry panics, and an extra entry is silently ignored).
-    if threshold < 1 {
-        return Err(TalusError::InvalidParameter("committee binding: threshold must be >= 1"));
-    }
-    if threshold > committee_size / 2 + committee_size % 2 {
-        return Err(TalusError::InvalidParameter(
-            "committee binding: committee needs |C| >= 2T-1",
-        ));
-    }
-    if pooled.contributions.len() != committee_size {
-        return Err(TalusError::InvalidParameter(
-            "committee binding: contributions count != committee size",
-        ));
-    }
-    if pooled.contrib_shares.len() != committee_size {
-        return Err(TalusError::InvalidParameter(
-            "committee binding: contrib_shares count != committee size",
-        ));
-    }
-    for cs in &pooled.contrib_shares {
-        // Each member's committee sharing must carry EXACTLY the ids {1..=|C|} (reject a
-        // missing member — which would otherwise panic — and reject an extra id).
-        if cs.len() != committee_size {
+test_pub! {
+    /// Committee-level binding: run the range+binding check ([`prove_coord_in_box_bound`])
+    /// for EVERY committee member's EVERY coordinate, using the member's committee sharing
+    /// `pooled.contrib_shares[h]` (the SAME `g_h` that produced the quorum shares) as
+    /// `nonce_share`. The box parameters (`bound`, `span`, `l`) are derived uniformly from
+    /// `P` here, so they cannot be passed inconsistently. Returns `Ok(false)` on the FIRST
+    /// member whose range or binding check fails — a discard-and-abort at the preprocess
+    /// level, BEFORE decompose/CEF, so a failing candidate never reaches the signable pool —
+    /// or `Ok(true)` if all pass. Honest committees always pass. Cost matches the bounded-nonce range
+    /// proof (an edaBit + `F_BitLTC` per coordinate). Privacy of the opened difference remains
+    /// the OPEN obligation documented on [`prove_coord_in_box_bound`].
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn verify_committee_binding<P: MlDsaLevel>(
+        pooled: &PooledNonce<P>,
+        committee_size: usize,
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<bool> {
+        // Validate the OUTER containers BEFORE indexing (else an empty committee vacuously
+        // passes, a missing map entry panics, and an extra entry is silently ignored).
+        if threshold < 1 {
             return Err(TalusError::InvalidParameter(
-                "committee binding: a member's share map is not the full committee",
+                "committee binding: threshold must be >= 1",
             ));
         }
-        for j in 1..=committee_size as u32 {
-            if !cs.contains_key(&j) {
+        if threshold > committee_size / 2 + committee_size % 2 {
+            return Err(TalusError::InvalidParameter(
+                "committee binding: committee needs |C| >= 2T-1",
+            ));
+        }
+        if pooled.contributions.len() != committee_size {
+            return Err(TalusError::InvalidParameter(
+                "committee binding: contributions count != committee size",
+            ));
+        }
+        if pooled.contrib_shares.len() != committee_size {
+            return Err(TalusError::InvalidParameter(
+                "committee binding: contrib_shares count != committee size",
+            ));
+        }
+        for cs in &pooled.contrib_shares {
+            // Each member's committee sharing must carry EXACTLY the ids {1..=|C|} (reject a
+            // missing member — which would otherwise panic — and reject an extra id).
+            if cs.len() != committee_size {
                 return Err(TalusError::InvalidParameter(
-                    "committee binding: a member's share map is missing a committee id",
+                    "committee binding: a member's share map is not the full committee",
                 ));
             }
-        }
-    }
-    let bound = (P::GAMMA1 / committee_size as u32) as i64;
-    let span = 2 * bound as u64;
-    let l = bits_above(span);
-    for h in 0..pooled.contributions.len() {
-        for li in 0..P::L {
-            for c in 0..N {
-                let raw = pooled.contributions[h].poly(li).coeffs[c];
-                // The member's committee sharing of this coordinate, ordered 1..=|C|.
-                let ns: Shares = (1..=committee_size as u32)
-                    .map(|j| ShamirShare {
-                        party_id: j,
-                        value: pooled.contrib_shares[h][&j].poly(li).coeffs[c],
-                    })
-                    .collect();
-                if !prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, committee_size, rng)? {
-                    return Ok(false); // member h fails range or binding → discard
+            for j in 1..=committee_size as u32 {
+                if !cs.contains_key(&j) {
+                    return Err(TalusError::InvalidParameter(
+                        "committee binding: a member's share map is missing a committee id",
+                    ));
                 }
             }
         }
+        let bound = (P::GAMMA1 / committee_size as u32) as i64;
+        let span = 2 * bound as u64;
+        let l = bits_above(span);
+        for h in 0..pooled.contributions.len() {
+            for li in 0..P::L {
+                for c in 0..N {
+                    let raw = pooled.contributions[h].poly(li).coeffs[c];
+                    // The member's committee sharing of this coordinate, ordered 1..=|C|.
+                    let ns: Shares = (1..=committee_size as u32)
+                        .map(|j| ShamirShare {
+                            party_id: j,
+                            value: pooled.contrib_shares[h][&j].poly(li).coeffs[c],
+                        })
+                        .collect();
+                    if !prove_coord_in_box_bound(
+                        raw,
+                        &ns,
+                        bound,
+                        span,
+                        l,
+                        threshold,
+                        committee_size,
+                        rng,
+                    )? {
+                        return Ok(false); // member h fails range or binding → discard
+                    }
+                }
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -369,7 +411,7 @@ mod tests {
         for v in 0..(1u64 << l) {
             let mut rng = ChaCha20Rng::seed_from_u64(100 + v);
             let (ok, _a) = prove_coord_in_box(v, span, l, threshold, n, &mut rng).unwrap();
-            let expect = v <= span - 1;
+            let expect = v < span;
             assert_eq!(ok, expect, "range check wrong at v={v} (span={span})");
         }
     }
@@ -415,8 +457,15 @@ mod tests {
         let proof =
             prove_bounded_nonce::<MlDsa44>(&contribs, committee, threshold, &mut rng).unwrap();
         assert!(!proof.all_ok(), "out-of-box committee must not pass");
-        assert_eq!(proof.blamed.len(), committee, "every out-of-box member is flagged");
-        assert!(proof.accept.iter().all(|&a| !a), "no out-of-box member accepts");
+        assert_eq!(
+            proof.blamed.len(),
+            committee,
+            "every out-of-box member is flagged"
+        );
+        assert!(
+            proof.accept.iter().all(|&a| !a),
+            "no out-of-box member accepts"
+        );
     }
 
     #[test]
@@ -446,8 +495,13 @@ mod tests {
         for centered in [-(bound - 1), bound] {
             // both box endpoints
             let raw = centered.rem_euclid(Q as i64) as u32;
-            let ns = mpc::share_scalar(raw, threshold, n, ChaCha20Rng::seed_from_u64(400 + raw as u64))
-                .unwrap();
+            let ns = mpc::share_scalar(
+                raw,
+                threshold,
+                n,
+                ChaCha20Rng::seed_from_u64(400 + raw as u64),
+            )
+            .unwrap();
             let mut rng = ChaCha20Rng::seed_from_u64(500 + raw as u64);
             let ok =
                 prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
@@ -465,8 +519,12 @@ mod tests {
         let raw = centered.rem_euclid(Q as i64) as u32;
         let ns = mpc::share_scalar(raw, threshold, n, ChaCha20Rng::seed_from_u64(7)).unwrap();
         let mut rng = ChaCha20Rng::seed_from_u64(8);
-        let ok = prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
-        assert!(!ok, "out-of-box centered={centered} must reject (range check)");
+        let ok =
+            prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
+        assert!(
+            !ok,
+            "out-of-box centered={centered} must reject (range check)"
+        );
     }
 
     #[test]
@@ -480,12 +538,20 @@ mod tests {
         let l = bits_above(span); // 4 => 2^l = 16
         let centered = (1i64 << l) - (bound - 1); // 16 - 3 = 13
         let shift = centered + (bound - 1);
-        assert_eq!((shift.rem_euclid(1i64 << l)) as u64, 0, "setup: sv must alias to 0 (in-box)");
+        assert_eq!(
+            (shift.rem_euclid(1i64 << l)) as u64,
+            0,
+            "setup: sv must alias to 0 (in-box)"
+        );
         let raw = centered.rem_euclid(Q as i64) as u32;
         let ns = mpc::share_scalar(raw, threshold, n, ChaCha20Rng::seed_from_u64(11)).unwrap();
         let mut rng = ChaCha20Rng::seed_from_u64(12);
-        let ok = prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
-        assert!(!ok, "far-alias centered={centered} must reject via the binding");
+        let ok =
+            prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
+        assert!(
+            !ok,
+            "far-alias centered={centered} must reject via the binding"
+        );
     }
 
     #[test]
@@ -499,9 +565,11 @@ mod tests {
         let l = bits_above(span);
         let raw = 4u32; // edaBit built from this (in-box)
         let downstream = 10u32; // different value carried in nonce_share
-        let ns = mpc::share_scalar(downstream, threshold, n, ChaCha20Rng::seed_from_u64(13)).unwrap();
+        let ns =
+            mpc::share_scalar(downstream, threshold, n, ChaCha20Rng::seed_from_u64(13)).unwrap();
         let mut rng = ChaCha20Rng::seed_from_u64(14);
-        let ok = prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
+        let ok =
+            prove_coord_in_box_bound(raw, &ns, bound, span, l, threshold, n, &mut rng).unwrap();
         assert!(!ok, "edaBit value != nonce-sharing value must reject");
     }
 
@@ -516,7 +584,8 @@ mod tests {
         let span = (2 * bound) as u64;
         let l = bits_above(span);
         let raw = 4u32;
-        let mk = |seed| mpc::share_scalar(raw, threshold, n, ChaCha20Rng::seed_from_u64(seed)).unwrap();
+        let mk =
+            |seed| mpc::share_scalar(raw, threshold, n, ChaCha20Rng::seed_from_u64(seed)).unwrap();
         let mut rng = ChaCha20Rng::seed_from_u64(77);
 
         // threshold = 0 rejected.
@@ -535,7 +604,8 @@ mod tests {
         let ns3 = mk(3);
         let missing: Vec<_> = ns3[..n - 1].to_vec();
         assert!(
-            prove_coord_in_box_bound(raw, &missing, bound, span, l, threshold, n, &mut rng).is_err(),
+            prove_coord_in_box_bound(raw, &missing, bound, span, l, threshold, n, &mut rng)
+                .is_err(),
             "missing member must be rejected"
         );
         // Out-of-range / extra id.
@@ -563,7 +633,12 @@ mod tests {
         let quorum: Vec<PartyId> = vec![1, 2, 3];
         let (committee, t) = (5usize, 3usize);
         let mk = |seed| {
-            crate::nonce_gen::nonce_dkg::<MlDsa44>(committee, &quorum, t, &mut ChaCha20Rng::seed_from_u64(seed))
+            crate::nonce_gen::nonce_dkg::<MlDsa44>(
+                committee,
+                &quorum,
+                t,
+                &mut ChaCha20Rng::seed_from_u64(seed),
+            )
         };
         let mut rng = ChaCha20Rng::seed_from_u64(50);
 

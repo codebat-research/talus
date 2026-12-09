@@ -67,9 +67,10 @@ pub fn generate_test_pki(dir: &Path) -> Result<()> {
     let ca_key = KeyPair::generate().context("generate CA key")?;
     let mut ca_params =
         CertificateParams::new(Vec::<String>::new()).context("build CA parameters")?;
-    ca_params
-        .distinguished_name
-        .push(DnType::CommonName, "TALUS TEST CA (do not use in production)");
+    ca_params.distinguished_name.push(
+        DnType::CommonName,
+        "TALUS TEST CA (do not use in production)",
+    );
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
     let ca_cert = ca_params.self_signed(&ca_key).context("self-sign CA")?;
@@ -107,8 +108,8 @@ fn end_entity(
     ca_key: &KeyPair,
 ) -> Result<(Certificate, KeyPair)> {
     let key = KeyPair::generate().context("generate end-entity key")?;
-    let mut params =
-        CertificateParams::new(vec![dns_name.to_string()]).context("build end-entity parameters")?;
+    let mut params = CertificateParams::new(vec![dns_name.to_string()])
+        .context("build end-entity parameters")?;
     params.distinguished_name.push(DnType::CommonName, dns_name);
     params.is_ca = IsCa::ExplicitNoCa;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
