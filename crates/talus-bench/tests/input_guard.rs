@@ -21,11 +21,11 @@ use talus_bench::framing::{recv_msg, send_msg};
 use talus_bench::protocol::{CoordMessage, SignedEcho, SignerMessage};
 use talus_bench::tls;
 use talus_core::level::MlDsa65;
+use talus_core::level::PolyVecOps;
 use talus_mpc::blame::{sign_echo, IdentityKeypair};
-use talus_mpc::preprocess::MpcPreprocessedNonce;
+use talus_mpc::legacy_cef::preprocess::MpcPreprocessedNonce;
 use talus_mpc::sign::echo_digest;
 use talus_mpc::w1_commit::{commit_w1, verify_w1_opening};
-use talus_core::level::PolyVecOps;
 
 type L = MlDsa65;
 
@@ -41,14 +41,30 @@ struct Fx {
 }
 
 fn fixture() -> Fx {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let dir = std::env::temp_dir().join(format!("talus_t_{}_{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let certs = dir.join("certs");
     tls::generate_test_pki(&certs).unwrap();
     let state = dir.join("state");
     let o = Command::new(env!("CARGO_BIN_EXE_setup"))
-        .args(["-t", "3", "-n", "5", "-o", state.to_str().unwrap(), "-s", "454", "--batch", "24", "-l", "65"])
+        .args([
+            "-t",
+            "3",
+            "-n",
+            "5",
+            "-o",
+            state.to_str().unwrap(),
+            "-s",
+            "454",
+            "--batch",
+            "24",
+            "-l",
+            "65",
+        ])
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -59,7 +75,10 @@ fn fixture() -> Fx {
         OsRng.fill_bytes(&mut s);
         std::fs::write(dir.join(format!("seed_{id}.hex")), hex::encode(s)).unwrap();
         let pk = IdentityKeypair::from_seed(id, &s).public_key().public;
-        reg.push_str(&format!("[[identity]]\nid = {id}\ned25519 = \"{}\"\n", hex::encode(pk)));
+        reg.push_str(&format!(
+            "[[identity]]\nid = {id}\ned25519 = \"{}\"\n",
+            hex::encode(pk)
+        ));
         seeds.push(s);
     }
     let regp = dir.join("registry.toml");
@@ -73,9 +92,22 @@ fn fixture() -> Fx {
         .filter(|n| n.starts_with("nonce_"))
         .collect();
     files.sort();
-    assert!(files.len() >= 4, "fixture needs at least 4 pooled entries, got {}", files.len());
+    assert!(
+        files.len() >= 4,
+        "fixture needs at least 4 pooled entries, got {}",
+        files.len()
+    );
     let port = 41_000 + (std::process::id() % 2_000) as u16; // below the Windows dynamic exclusions
-    Fx { dir, certs, state, seeds, reg: regp, pin, files, port }
+    Fx {
+        dir,
+        certs,
+        state,
+        seeds,
+        reg: regp,
+        pin,
+        files,
+        port,
+    }
 }
 
 fn next_port(fx: &mut Fx) -> u16 {
@@ -100,14 +132,22 @@ fn copy_dir(from: &Path, to: &Path) {
 fn signer(fx: &Fx, id: u32, port: u16, nonces: &Path, ledger: &Path) -> Child {
     let mut c = Command::new(env!("CARGO_BIN_EXE_distributed_signer"))
         .args([
-            "--state", fx.state.join(format!("signer_{id}.bin")).to_str().unwrap(),
-            "--nonces", nonces.to_str().unwrap(),
-            "--listen", &format!("127.0.0.1:{port}"),
-            "--certs", fx.certs.to_str().unwrap(),
-            "--ledger", ledger.to_str().unwrap(),
-            "--identity-seed", fx.dir.join(format!("seed_{id}.hex")).to_str().unwrap(),
-            "--registry", fx.reg.to_str().unwrap(),
-            "--registry-sha3", &fx.pin,
+            "--state",
+            fx.state.join(format!("signer_{id}.bin")).to_str().unwrap(),
+            "--nonces",
+            nonces.to_str().unwrap(),
+            "--listen",
+            &format!("127.0.0.1:{port}"),
+            "--certs",
+            fx.certs.to_str().unwrap(),
+            "--ledger",
+            ledger.to_str().unwrap(),
+            "--identity-seed",
+            fx.dir.join(format!("seed_{id}.hex")).to_str().unwrap(),
+            "--registry",
+            fx.reg.to_str().unwrap(),
+            "--registry-sha3",
+            &fx.pin,
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -152,23 +192,40 @@ fn coordinator(fx: &Fx, ports: &[u16], nonce_file: &Path, index: u32) -> (bool, 
     let signers: Vec<String> = ports.iter().map(|p| format!("127.0.0.1:{p}")).collect();
     let o = Command::new(env!("CARGO_BIN_EXE_distributed_coordinator"))
         .args([
-            "--state", fx.state.join("coordinator.bin").to_str().unwrap(),
-            "--nonce", nonce_file.to_str().unwrap(),
-            "--nonce-index", &index.to_string(),
-            "--signers", &signers.join(","),
-            "--certs", fx.certs.to_str().unwrap(),
-            "--registry", fx.reg.to_str().unwrap(),
-            "--registry-sha3", &fx.pin,
-            "--message", "input-guard-test",
+            "--state",
+            fx.state.join("coordinator.bin").to_str().unwrap(),
+            "--nonce",
+            nonce_file.to_str().unwrap(),
+            "--nonce-index",
+            &index.to_string(),
+            "--signers",
+            &signers.join(","),
+            "--certs",
+            fx.certs.to_str().unwrap(),
+            "--registry",
+            fx.reg.to_str().unwrap(),
+            "--registry-sha3",
+            &fx.pin,
+            "--message",
+            "input-guard-test",
         ])
         .output()
         .unwrap();
-    let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    (o.status.success() && txt.contains("Signature verified: yes"), txt)
+    let txt = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    (
+        o.status.success() && txt.contains("Signature verified: yes"),
+        txt,
+    )
 }
 
 fn ledger_lines(p: &Path) -> usize {
-    std::fs::read_to_string(p).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count()).unwrap_or(0)
+    std::fs::read_to_string(p)
+        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
 }
 
 /// Run one round with three real signers (own export dirs, given ledgers) and the real coordinator.
@@ -200,12 +257,26 @@ where
         let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let name = ServerName::try_from(tls::SIGNER_SERVER_NAME.to_string()).unwrap();
         let mut s = TlsConnector::from(cfg).connect(name, tcp).await.unwrap();
-        send_msg(&mut s, &CoordMessage::Hello { challenge: [7u8; 32] }).await.unwrap();
+        send_msg(
+            &mut s,
+            &CoordMessage::Hello {
+                challenge: [7u8; 32],
+            },
+        )
+        .await
+        .unwrap();
         let mut got = Vec::new();
         got.push(recv_msg::<_, SignerMessage>(&mut s).await.unwrap()); // Ready
-        send_msg(&mut s, &CoordMessage::SignRequest { nonce_index: index, quorum: vec![1, 2, 3], message: b"input-guard-test".to_vec() })
-            .await
-            .unwrap();
+        send_msg(
+            &mut s,
+            &CoordMessage::SignRequest {
+                nonce_index: index,
+                quorum: vec![1, 2, 3],
+                message: b"input-guard-test".to_vec(),
+            },
+        )
+        .await
+        .unwrap();
         let first = recv_msg::<_, SignerMessage>(&mut s).await.unwrap();
         let follow = script(&first);
         got.push(first);
@@ -215,9 +286,12 @@ where
         }
         send_msg(&mut s, &CoordMessage::Done).await.unwrap();
         // drain through terminal closure: nothing else may arrive
-        while let Ok(m) = tokio::time::timeout(Duration::from_secs(30), recv_msg::<_, SignerMessage>(&mut s))
-            .await
-            .expect("signer did not close the stream")
+        while let Ok(m) = tokio::time::timeout(
+            Duration::from_secs(30),
+            recv_msg::<_, SignerMessage>(&mut s),
+        )
+        .await
+        .expect("signer did not close the stream")
         {
             got.push(m);
         }
@@ -226,14 +300,20 @@ where
 }
 
 fn no_response(msgs: &[SignerMessage]) -> bool {
-    !msgs.iter().any(|m| matches!(m, SignerMessage::SignResponse { .. }))
+    !msgs
+        .iter()
+        .any(|m| matches!(m, SignerMessage::SignResponse { .. }))
 }
 
 #[test]
 fn local_input_guards() {
     let mut fx = fixture();
     let cdir = fx.state.join("coordinator_nonces");
-    let led = |fx: &Fx, tag: &str| -> Vec<PathBuf> { (1..=3).map(|i| fx.dir.join(format!("ledger_{tag}_{i}.log"))).collect() };
+    let led = |fx: &Fx, tag: &str| -> Vec<PathBuf> {
+        (1..=3)
+            .map(|i| fx.dir.join(format!("ledger_{tag}_{i}.log")))
+            .collect()
+    };
 
     // A. legal signature, entry 0 (default index).
     let la = led(&fx, "main");
@@ -250,8 +330,14 @@ fn local_input_guards() {
     assert!(ok, "index-1 signature: {t}");
     assert!(la.iter().all(|l| ledger_lines(l) == 2));
     let (ok, t) = round(&mut fx, &f1, 1, &la);
-    assert!(!ok && t.contains("nonce already consumed"), "repeat of index 1 must be refused: {t}");
-    assert!(la.iter().all(|l| ledger_lines(l) == 2), "a refused replay consumes nothing");
+    assert!(
+        !ok && t.contains("nonce already consumed"),
+        "repeat of index 1 must be refused: {t}"
+    );
+    assert!(
+        la.iter().all(|l| ledger_lines(l) == 2),
+        "a refused replay consumes nothing"
+    );
     println!("[PASS] --nonce-index 1 signs once; the repeat is refused by the persistent ledger");
 
     // C. coordinator and signers select DIFFERENT valid entries (coordinator file 2, index 3):
@@ -260,9 +346,18 @@ fn local_input_guards() {
     let lc = led(&fx, "mismatch");
     let f2 = cdir.join(&fx.files[2]);
     let (ok, t) = round(&mut fx, &f2, 3, &lc);
-    assert!(!ok && t.contains("does not match the coordinator's own entry"), "{t}");
-    assert!(!t.contains("Signature verified"), "no signature on mismatch: {t}");
-    assert!(lc.iter().all(|l| ledger_lines(l) == 1), "entry consumed before the coordinator check");
+    assert!(
+        !ok && t.contains("does not match the coordinator's own entry"),
+        "{t}"
+    );
+    assert!(
+        !t.contains("Signature verified"),
+        "no signature on mismatch: {t}"
+    );
+    assert!(
+        lc.iter().all(|l| ledger_lines(l) == 1),
+        "entry consumed before the coordinator check"
+    );
     println!("[PASS] coordinator/signers different valid entries: rejected before EchoSet (entry stays consumed)");
 
     // D. coordinator export with a broken commitment opening: refused before any request.
@@ -271,7 +366,10 @@ fn local_input_guards() {
     n.w1_opening[0] ^= 1;
     store(&bad, &n);
     let (ok, t) = coordinator(&fx, &[1], &bad, 0);
-    assert!(!ok && t.contains("does not open the entry commitment"), "{t}");
+    assert!(
+        !ok && t.contains("does not open the entry commitment"),
+        "{t}"
+    );
     println!("[PASS] coordinator refuses its own broken export before connecting");
 
     // E. a signer's OWN record altered (w1 of another entry / opening / commitment): Abort before
@@ -297,10 +395,16 @@ fn local_input_guards() {
             _ => {
                 // c_i' = c_i + (c_{i+1} << 4), c_{i+1}' = 0 packs to the same bytes at ML-DSA-65
                 let p0 = n.w1.poly_mut(0);
-                let i = (0..255).find(|&i| p0.coeffs[i + 1] != 0).expect("a nonzero coefficient");
+                let i = (0..255)
+                    .find(|&i| p0.coeffs[i + 1] != 0)
+                    .expect("a nonzero coefficient");
                 p0.coeffs[i] += p0.coeffs[i + 1] << 4;
                 p0.coeffs[i + 1] = 0;
-                assert_eq!(commit_w1::<L>(&n.w1, &n.w1_opening), n.com_w1, "alias keeps the stored commitment");
+                assert_eq!(
+                    commit_w1::<L>(&n.w1, &n.w1_opening),
+                    n.com_w1,
+                    "alias keeps the stored commitment"
+                );
             }
         }
         store(&p, &n);
@@ -308,11 +412,22 @@ fn local_input_guards() {
         let port = next_port(&mut fx);
         let c = signer(&fx, 2, port, &tdir, &ledger);
         let msgs = drive(&fx, port, 0, |_| None);
-        assert!(matches!(&msgs[1], SignerMessage::Abort { reason, .. } if reason.contains("does not open")), "{label}: {msgs:?}");
-        assert_eq!(msgs.len(), 2, "{label}: only Ready and Abort, then closure: {msgs:?}");
+        assert!(
+            matches!(&msgs[1], SignerMessage::Abort { reason, .. } if reason.contains("does not open")),
+            "{label}: {msgs:?}"
+        );
+        assert_eq!(
+            msgs.len(),
+            2,
+            "{label}: only Ready and Abort, then closure: {msgs:?}"
+        );
         assert!(no_response(&msgs));
         assert!(finish(c), "{label}: signer exits cleanly");
-        assert_eq!(ledger_lines(&ledger), 0, "{label}: rejected BEFORE consumption");
+        assert_eq!(
+            ledger_lines(&ledger),
+            0,
+            "{label}: rejected BEFORE consumption"
+        );
         println!("[PASS] signer own record altered ({label}): Abort before Echo, not consumed, drained to closure");
     }
 
@@ -325,13 +440,29 @@ fn local_input_guards() {
     };
     let seeds = fx.seeds.clone();
     let kp = |id: u32| IdentityKeypair::from_seed(id, &seeds[id as usize - 1]);
-    let se = |id: u32| SignedEcho { party_id: id, digest: d0, signature: sign_echo(&kp(id), &d0) };
+    let se = |id: u32| SignedEcho {
+        party_id: id,
+        digest: d0,
+        signature: sign_echo(&kp(id), &d0),
+    };
     // the outsider's echo is validly signed under the private registry but is not in S's
     // registry, so the signature check fires first; both guards stay as they were.
     let sets: Vec<(&str, Vec<SignedEcho>, &str)> = vec![
-        ("missing member 3", vec![se(1), se(2)], "not exactly the bound quorum"),
-        ("duplicate member 1", vec![se(1), se(1), se(2), se(3)], "not exactly the bound quorum"),
-        ("outsider 4 instead of 3", vec![se(1), se(2), se(4)], "failed signature check"),
+        (
+            "missing member 3",
+            vec![se(1), se(2)],
+            "not exactly the bound quorum",
+        ),
+        (
+            "duplicate member 1",
+            vec![se(1), se(1), se(2), se(3)],
+            "not exactly the bound quorum",
+        ),
+        (
+            "outsider 4 instead of 3",
+            vec![se(1), se(2), se(4)],
+            "failed signature check",
+        ),
     ];
     for (label, set, want) in sets {
         let ledger = fx.dir.join(format!("ledger_echo_{}.log", label.len()));
@@ -342,12 +473,26 @@ fn local_input_guards() {
             SignerMessage::Echo { .. } => Some(CoordMessage::EchoSet { echoes: set2 }),
             _ => None,
         });
-        assert!(matches!(&msgs[1], SignerMessage::Echo { .. }), "{label}: {msgs:?}");
-        assert!(matches!(&msgs[2], SignerMessage::Abort { reason, .. } if reason.contains(want)), "{label}: {msgs:?}");
-        assert_eq!(msgs.len(), 3, "{label}: nothing after the Abort until closure: {msgs:?}");
+        assert!(
+            matches!(&msgs[1], SignerMessage::Echo { .. }),
+            "{label}: {msgs:?}"
+        );
+        assert!(
+            matches!(&msgs[2], SignerMessage::Abort { reason, .. } if reason.contains(want)),
+            "{label}: {msgs:?}"
+        );
+        assert_eq!(
+            msgs.len(),
+            3,
+            "{label}: nothing after the Abort until closure: {msgs:?}"
+        );
         assert!(no_response(&msgs));
         assert!(finish(c));
-        assert_eq!(ledger_lines(&ledger), 1, "{label}: consumed before the echo round, stays consumed");
+        assert_eq!(
+            ledger_lines(&ledger),
+            1,
+            "{label}: consumed before the echo round, stays consumed"
+        );
         println!("[PASS] signer exact-S guard unchanged ({label}); entry stays consumed");
     }
 
@@ -363,8 +508,20 @@ fn local_input_guards() {
         std::hint::black_box(echo_digest::<L>(&e.w1, &e.com_w1, b"input-guard-test"));
     }
     let d = t0.elapsed().as_secs_f64() * 1e3;
-    let r0 = bincode::serialize(&CoordMessage::SignRequest { nonce_index: 0, quorum: vec![1, 2, 3], message: b"input-guard-test".to_vec() }).unwrap().len();
-    let r1 = bincode::serialize(&CoordMessage::SignRequest { nonce_index: 1, quorum: vec![1, 2, 3], message: b"input-guard-test".to_vec() }).unwrap().len();
+    let r0 = bincode::serialize(&CoordMessage::SignRequest {
+        nonce_index: 0,
+        quorum: vec![1, 2, 3],
+        message: b"input-guard-test".to_vec(),
+    })
+    .unwrap()
+    .len();
+    let r1 = bincode::serialize(&CoordMessage::SignRequest {
+        nonce_index: 1,
+        quorum: vec![1, 2, 3],
+        message: b"input-guard-test".to_vec(),
+    })
+    .unwrap()
+    .len();
     assert_eq!(r0, r1, "index does not change the request size");
     println!("COST verify_w1_opening {:.4} ms/call, echo_digest {:.4} ms/call (1000 calls each); SignRequest {r0} bytes at index 0 and 1; no new frame or round", v / 1000.0, d / 1000.0);
     let _ = std::fs::remove_dir_all(&fx.dir);

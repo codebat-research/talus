@@ -27,10 +27,15 @@ impl fmt::Display for TalusError {
         match self {
             Self::InvalidParameter(msg) => write!(f, "invalid parameter: {}", msg),
             Self::DeserializationFailed(msg) => write!(f, "deserialization failed: {}", msg),
-            Self::LagrangeNotInteger => write!(f, "integer Lagrange coefficient is not an integer for this party set"),
+            Self::LagrangeNotInteger => write!(
+                f,
+                "integer Lagrange coefficient is not an integer for this party set"
+            ),
             Self::LagrangeOverflow => write!(f, "Lagrange coefficient overflows i64"),
             Self::NoModularInverse => write!(f, "modular inverse does not exist"),
-            Self::InconsistentShares(pid) => write!(f, "inconsistent Shamir share from party {}", pid),
+            Self::InconsistentShares(pid) => {
+                write!(f, "inconsistent Shamir share from party {}", pid)
+            }
         }
     }
 }

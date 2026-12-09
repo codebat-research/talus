@@ -74,17 +74,27 @@ use zeroize::Zeroizing;
 /// buffers; neither is ever logged, printed or exported.
 pub fn load_identity_seed(path: &Path, my_id: PartyId) -> Result<IdentityKeypair> {
     let raw = Zeroizing::new(
-        std::fs::read(path).with_context(|| format!("read identity seed file {}", path.display()))?,
+        std::fs::read(path)
+            .with_context(|| format!("read identity seed file {}", path.display()))?,
     );
     let mut seed = Zeroizing::new([0u8; 32]);
     if raw.len() == 32 {
         seed.copy_from_slice(&raw);
     } else {
-        let start = raw.iter().position(|b| !b.is_ascii_whitespace()).unwrap_or(raw.len());
-        let end = raw.iter().rposition(|b| !b.is_ascii_whitespace()).map_or(start, |e| e + 1);
+        let start = raw
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .unwrap_or(raw.len());
+        let end = raw
+            .iter()
+            .rposition(|b| !b.is_ascii_whitespace())
+            .map_or(start, |e| e + 1);
         let body = &raw[start..end];
         if body.len() != 64 {
-            bail!("identity seed file {}: expected 32 raw bytes or 64 hex characters", path.display());
+            bail!(
+                "identity seed file {}: expected 32 raw bytes or 64 hex characters",
+                path.display()
+            );
         }
         hex::decode_to_slice(body, &mut seed[..])
             .map_err(|_| anyhow!("identity seed file {}: not valid hex", path.display()))?;
@@ -113,7 +123,8 @@ impl LoadedRegistry {
     /// provisioning channel, never from the file itself) BEFORE parsing. Rejects id 0,
     /// duplicate ids, duplicate keys and malformed keys.
     pub fn load(path: &Path, pinned: &[u8; 32]) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| format!("read registry {}", path.display()))?;
+        let bytes =
+            std::fs::read(path).with_context(|| format!("read registry {}", path.display()))?;
         ensure!(
             &crate::tls::sha3_256(&bytes) == pinned,
             "registry {} does not match the pinned SHA3-256 digest",
@@ -125,9 +136,18 @@ impl LoadedRegistry {
         let mut seen_keys = std::collections::HashSet::new();
         for e in file.identity {
             ensure!(e.id != 0, "registry: party id 0 is not allowed");
-            let k = crate::tls::parse_hex32(&e.ed25519).with_context(|| format!("registry: key of party {}", e.id))?;
-            ensure!(seen_keys.insert(k), "registry: duplicate identity key (party {})", e.id);
-            ensure!(keys.insert(e.id, k).is_none(), "registry: duplicate party id {}", e.id);
+            let k = crate::tls::parse_hex32(&e.ed25519)
+                .with_context(|| format!("registry: key of party {}", e.id))?;
+            ensure!(
+                seen_keys.insert(k),
+                "registry: duplicate identity key (party {})",
+                e.id
+            );
+            ensure!(
+                keys.insert(e.id, k).is_none(),
+                "registry: duplicate party id {}",
+                e.id
+            );
         }
         ensure!(!keys.is_empty(), "registry is empty");
         Ok(Self { keys })
@@ -142,8 +162,14 @@ impl LoadedRegistry {
     pub fn registry_for(&self, ids: &[PartyId]) -> Result<IdentityRegistry> {
         let mut reg = IdentityRegistry::new();
         for &id in ids {
-            let public = *self.keys.get(&id).ok_or_else(|| anyhow!("registry lacks party {id}"))?;
-            reg.register(&IdentityPublicKey { party_id: id, public });
+            let public = *self
+                .keys
+                .get(&id)
+                .ok_or_else(|| anyhow!("registry lacks party {id}"))?;
+            reg.register(&IdentityPublicKey {
+                party_id: id,
+                public,
+            });
         }
         Ok(reg)
     }

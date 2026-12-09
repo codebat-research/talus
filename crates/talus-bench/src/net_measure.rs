@@ -41,14 +41,15 @@ mod measure {
 
         // Central offline setup for the AND batch (bit-shares of a value + triples).
         let mut rng = ChaCha20Rng::seed_from_u64(0xC205);
-        let x_bits: Vec<Vec<BitShare>> =
-            (0..l).map(|i| bshare(((13u64 >> i) & 1) as u8, t, n, &mut rng).unwrap()).collect();
+        let x_bits: Vec<Vec<BitShare>> = (0..l)
+            .map(|i| bshare(((13u64 >> i) & 1) as u8, t, n, &mut rng).unwrap())
+            .collect();
         let triples = deal_triples(3 * l * k_gt, t, n, &mut rng).expect("triples");
 
         let certs = std::env::temp_dir().join(format!("talus_measure_{}", std::process::id()));
         let parties = connect_local_mesh(n, &certs).await.expect("mesh");
 
-        // ---- Phase 1: networked nonce-DKG (wall-clock + bytes) ----
+        // ---- Stage 1: networked nonce-DKG (wall-clock + bytes) ----
         let nonce_start = Instant::now();
         let mut tasks = Vec::new();
         for p in parties {
@@ -60,17 +61,21 @@ mod measure {
             tasks.push(tokio::spawn(async move {
                 let mut rng = ChaCha20Rng::seed_from_u64(5000 + p.my_id() as u64);
                 let before_nonce = p.bytes_sent();
-                nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut rng).await.expect("nonce dkg");
+                nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut rng)
+                    .await
+                    .expect("nonce dkg");
                 let nonce_bytes = p.bytes_sent() - before_nonce;
 
-                // ---- Phase 2: a batch of networked bit_gt (the CEF's gadget) ----
+                // ---- Stage 2: a batch of networked bit_gt (the CEF's gadget) ----
                 let before_and = p.bytes_sent();
                 let stride = (6 * my_bits.len() + 4) as u64;
                 for g in 0..k_gt {
                     let base = 1_000 + g as u64 * stride;
                     let start = g * 3 * my_bits.len();
                     let slice = &my_triples[start..start + 3 * my_bits.len()];
-                    bit_gt(&p, base, &my_bits, 10, slice, t).await.expect("bit_gt");
+                    bit_gt(&p, base, &my_bits, 10, slice, t)
+                        .await
+                        .expect("bit_gt");
                 }
                 let and_bytes = p.bytes_sent() - before_and;
                 (nonce_bytes, and_bytes)
@@ -79,7 +84,7 @@ mod measure {
 
         let mut nonce_total_bytes = 0u64;
         let mut and_total_bytes = 0u64;
-        // Time phase 1+2 together, then split by the byte counters.
+        // Time stages 1 and 2 together, then split by the byte counters.
         let mut results = Vec::new();
         for task in tasks {
             results.push(task.await.expect("join"));
@@ -104,7 +109,9 @@ mod measure {
         let framing_ratio = per_and_bytes / c20_model_bytes_per_and;
 
         println!("=== measured distributed cost over real mTLS (ML-DSA-44, |C|={n}) ===");
-        println!("networked nonce-DKG : {nonce_total_bytes} B on the wire (1 round, VSS-only, exact)");
+        println!(
+            "networked nonce-DKG : {nonce_total_bytes} B on the wire (1 round, VSS-only, exact)"
+        );
         println!(
             "networked AND batch : {ands_measured} ANDs, {and_total_bytes} B total, \
              {per_and_bytes:.0} B/AND, {per_and_us:.0} us/AND (localhost TLS, all {n} parties)"
@@ -128,7 +135,10 @@ mod measure {
         );
 
         // Sanity: the measurement instrument actually recorded traffic.
-        assert!(nonce_total_bytes > 0 && and_total_bytes > 0, "no bytes measured");
+        assert!(
+            nonce_total_bytes > 0 && and_total_bytes > 0,
+            "no bytes measured"
+        );
         assert!(per_and_bytes > 0.0);
     }
 }

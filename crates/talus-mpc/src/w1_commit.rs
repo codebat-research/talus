@@ -23,9 +23,12 @@
 //! `verify_w1_opening` therefore rejects any coefficient >= `P::W1_MAX` before hashing;
 //! the encoding of legal values 0..W1_MAX-1 is unchanged.
 
+use sha3::{
+    digest::{ExtendableOutput, Update, XofReader},
+    Shake256,
+};
 use talus_core::level::{MlDsaLevel, PolyVecOps};
 use talus_core::params::N;
-use sha3::{digest::{ExtendableOutput, Update, XofReader}, Shake256};
 
 /// Serialize w1 exactly as the challenge hash packs it (4 or 6 bits/coeff),
 /// so the commitment binds the same bytes the verifier reconstructs.
@@ -46,7 +49,9 @@ fn absorb_w1<P: MlDsaLevel>(hasher: &mut Shake256, w1: &P::S2Vec) {
         }
     }
     let _ = N;
-    if bits_in_buf > 0 { hasher.update(&[bit_buf as u8]); }
+    if bits_in_buf > 0 {
+        hasher.update(&[bit_buf as u8]);
+    }
 }
 
 /// Offline: commit to w1 with a random 32-byte opening. Returns the 32-byte
@@ -64,11 +69,7 @@ pub fn commit_w1<P: MlDsaLevel>(w1: &P::S2Vec, opening: &[u8; 32]) -> [u8; 32] {
 /// Online Round 1: verify that an opened (w1, opening) matches the committed
 /// value. A malicious coordinator that equivocates w1 (or reuses a different
 /// opening) fails this check.
-pub fn verify_w1_opening<P: MlDsaLevel>(
-    w1: &P::S2Vec,
-    opening: &[u8; 32],
-    com: &[u8; 32],
-) -> bool {
+pub fn verify_w1_opening<P: MlDsaLevel>(w1: &P::S2Vec, opening: &[u8; 32], com: &[u8; 32]) -> bool {
     // only canonical HighBits values 0..W1_MAX-1, checked on all K*N coefficients
     // BEFORE packing, so an out-of-range value cannot alias a legal w1 (no masking).
     for i in 0..P::K {
@@ -79,16 +80,18 @@ pub fn verify_w1_opening<P: MlDsaLevel>(
     let recomputed = commit_w1::<P>(w1, opening);
     // constant-time-ish compare (short, fixed length)
     let mut diff = 0u8;
-    for k in 0..32 { diff |= recomputed[k] ^ com[k]; }
+    for k in 0..32 {
+        diff |= recomputed[k] ^ com[k];
+    }
     diff == 0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use talus_core::level::MlDsa65;
-    use rand::{SeedableRng, Rng};
+    use rand::{Rng, SeedableRng};
     use rand_chacha::ChaCha20Rng;
+    use talus_core::level::MlDsa65;
 
     #[test]
     fn commit_open_roundtrip_and_binding() {
@@ -133,11 +136,28 @@ mod tests {
             let alias = w1_with::<P>(1 << bits, 0);
             let op = [3u8; 32];
             let com = commit_w1::<P>(&valid, &op);
-            assert_eq!(commit_w1::<P>(&alias, &op), com, "{name}: [2^{bits},0] packs like [0,1]");
-            assert_eq!(commit_w1::<P>(&alias, &[0u8; 32]), commit_w1::<P>(&valid, &[0u8; 32]), "{name}: same echo fingerprint");
-            assert!(verify_w1_opening::<P>(&valid, &op, &com), "{name}: legal w1 still opens");
-            assert!(!verify_w1_opening::<P>(&alias, &op, &com), "{name}: alias rejected");
-            println!("[PASS] {name}: [{},0] aliases [0,1] (same commitment); rejected by the guard", 1u32 << bits);
+            assert_eq!(
+                commit_w1::<P>(&alias, &op),
+                com,
+                "{name}: [2^{bits},0] packs like [0,1]"
+            );
+            assert_eq!(
+                commit_w1::<P>(&alias, &[0u8; 32]),
+                commit_w1::<P>(&valid, &[0u8; 32]),
+                "{name}: same echo fingerprint"
+            );
+            assert!(
+                verify_w1_opening::<P>(&valid, &op, &com),
+                "{name}: legal w1 still opens"
+            );
+            assert!(
+                !verify_w1_opening::<P>(&alias, &op, &com),
+                "{name}: alias rejected"
+            );
+            println!(
+                "[PASS] {name}: [{},0] aliases [0,1] (same commitment); rejected by the guard",
+                1u32 << bits
+            );
         }
         case::<talus_core::level::MlDsa44>("ML-DSA-44", 6);
         case::<MlDsa65>("ML-DSA-65", 4);
@@ -152,15 +172,24 @@ mod tests {
             let op = [9u8; 32];
             for &b in bad {
                 let w = w1_with::<P>(b, 0);
-                assert!(!verify_w1_opening::<P>(&w, &op, &commit_w1::<P>(&w, &op)), "{name}: {b} rejected");
+                assert!(
+                    !verify_w1_opening::<P>(&w, &op, &commit_w1::<P>(&w, &op)),
+                    "{name}: {b} rejected"
+                );
             }
             let top = (P::W1_MAX - 1) as u32;
             let mut last = P::s2_zero();
             last.poly_mut(P::K - 1).coeffs[N - 1] = P::W1_MAX as u32;
-            assert!(!verify_w1_opening::<P>(&last, &op, &commit_w1::<P>(&last, &op)), "{name}: last coefficient checked");
+            assert!(
+                !verify_w1_opening::<P>(&last, &op, &commit_w1::<P>(&last, &op)),
+                "{name}: last coefficient checked"
+            );
             for (a, b) in [(0u32, 0u32), (top, top), (0, top), (top, 0)] {
                 let w = w1_with::<P>(a, b);
-                assert!(verify_w1_opening::<P>(&w, &op, &commit_w1::<P>(&w, &op)), "{name}: legal ({a},{b}) opens");
+                assert!(
+                    verify_w1_opening::<P>(&w, &op, &commit_w1::<P>(&w, &op)),
+                    "{name}: legal ({a},{b}) opens"
+                );
             }
             println!("[PASS] {name}: {bad:?} and W1_MAX in the last coefficient rejected; 0 and {top} open");
         }

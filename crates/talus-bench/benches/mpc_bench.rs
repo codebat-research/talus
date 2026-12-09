@@ -1,125 +1,107 @@
-//! TALUS-MPC benchmark — all 3 ML-DSA levels
+//! TALUS benchmark on the library's protocol path, ML-DSA-65 by default.
 //!
-//! Run with: cargo bench -p talus-bench --bench mpc_bench
+//! Run with: `cargo bench -p talus-bench --bench mpc_bench`. The parameter set is the environment
+//! variable `TALUS_BENCH_LEVEL` (44, 65 or 87; default 65): Criterion owns the command line, so the
+//! level cannot be a `--level` argument there. The cells of level `L` are
+//! `protocol_attempt_<L>/T/<T>`; the library refuses ML-DSA-44 and ML-DSA-87 today (no validated
+//! committee), so those levels end the benchmark before any work.
 //!
-//! Every group uses a dealer-free key for a committee of `n = 2T-1` parties and the
-//! signing quorum `{1..T}`. The benchmark ids are `T/<T>`; filter one cell, e.g.
-//! `cargo bench -p talus-bench --bench mpc_bench -- mpc_online_sign_65/T/3`.
-//! Set-up (key generation and, for the online group, one preprocessed entry) runs only
-//! for the selected cells.
+//! **What.** `protocol_attempt_65/T/<T>`: the wall time of one signing attempt of a committee of
+//! `n = 2T - 1` members in one process (`talus_mpc::local::attempt`): every member on its own
+//! thread runs the preprocessing (bank, nonce and range check, masks, masked opening,
+//! decomposition, clearance, bridge) and, if the clearance bit is 1, the entry and the two online
+//! rounds. Each iteration is a fresh attempt (a new attempt number), so about one in three also
+//! runs the online rounds. Seconds per iteration.
 //!
-//! * `mpc_preprocess_<level>`: wall time to obtain ONE preprocessed entry in the
-//!   single-process reference, retrying raw attempts until one passes the clearance
-//!   check (rejected attempts are decided by a plaintext shortcut of the simulation and
-//!   cost almost nothing here). Seconds per iteration.
-//! * `mpc_online_sign_<level>`: the in-process online part (challenge, partial
-//!   responses, aggregation, final checks) for one fixed preprocessed entry.
+//! **Which committees.** The thresholds are those the library admits at ML-DSA-65
+//! (`talus_mpc::protocol::committee::VALIDATED_SHAPES`: `T` = 2, 3, 5, 10); each is checked up
+//! front with `talus_mpc::local::check`, and a refused one fails the benchmark before any work.
+//! Filter one cell with, for example, `cargo bench -p talus-bench --bench mpc_bench --
+//! protocol_attempt_65/T/3`. Set-up (key generation) runs only for the selected cells.
 //!
-//! These are wall times of a simulation in one process, not networked latencies.
+//! These are wall times of one process running every member on this machine's cores, not
+//! networked latencies. `T = 10` takes about 30 s per attempt and about 2.4 GB of memory.
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
-use rand::SeedableRng;
-use rand_chacha::ChaCha20Rng;
-use std::collections::HashMap;
-use talus_core::{
-    level::{MlDsa44, MlDsa65, MlDsa87, MlDsaLevel},
-    mldsa::sample_challenge_poly,
-    sharing::PartyId,
-    types::compute_challenge_hash,
-};
-use talus_mpc::{
-    keygen::{dealer_free_keygen, MpcCoordinatorState},
-    preprocess::{preprocess_one, MpcPreprocessedNonce},
-    sign::{compute_partial_response_mpc, mpc_online_sign},
-};
+use talus_core::level::{MlDsa44, MlDsa65, MlDsa87, MlDsaLevel};
+use talus_mpc::local::{self, Committee, Key, Request};
+use talus_mpc::preprocessing::Randomness;
+use talus_mpc::protocol::online::AggregateOutcome;
 
-/// Raw preprocessing attempts until one passes (about one in three does).
-fn one_entry<P: MlDsaLevel>(
-    coord: &MpcCoordinatorState<P>,
-    signing_set: &[PartyId],
-    rng: &mut ChaCha20Rng,
-) -> MpcPreprocessedNonce<P> {
-    for _ in 0..256 {
-        if let Some(nonce) = preprocess_one::<P>(coord, signing_set, rng) {
-            return nonce;
-        }
-    }
-    panic!("no preprocessed entry after 256 raw attempts");
-}
+/// The thresholds of the benchmark: every `T` the library admits at ML-DSA-65.
+const THRESHOLDS: [usize; 4] = [2, 3, 5, 10];
+/// The fewest samples Criterion accepts; one attempt at `T = 10` takes about 30 s.
+const SAMPLES: usize = 10;
+/// The message every attempt signs.
+const MESSAGE: &[u8] = b"mpc benchmark";
 
-macro_rules! bench_mpc_level {
-    ($level:ty, $name_pre:literal, $name_sign:literal) => {
-        paste::paste! {
-            fn [<bench_mpc_preprocess_ $name_pre>](c: &mut Criterion) {
-                let thresholds = [2, 3, 5, 10, 20];
-                let mut group = c.benchmark_group(concat!("mpc_preprocess_", $name_pre));
-                group.sample_size(10);
-                group.sampling_mode(criterion::SamplingMode::Flat);
-
-                for &t in &thresholds {
-                    // Criterion calls the closure once per warm-up round and per sample, and
-                    // only for selected cells: set up lazily, once.
-                    let mut setup = None;
-                    group.bench_with_input(BenchmarkId::new("T", t), &t, |b, _| {
-                        let (coord, signing_set) = setup.get_or_insert_with(|| {
-                            let mut rng = ChaCha20Rng::seed_from_u64(42);
-                            let (coord, _) = dealer_free_keygen::<$level>(t, 2 * t - 1, &mut rng);
-                            let signing_set: Vec<PartyId> = (1..=(t as u32)).collect();
-                            (coord, signing_set)
-                        });
-                        b.iter(|| {
-                            let mut rng2 = ChaCha20Rng::seed_from_u64(rand::random());
-                            one_entry::<$level>(coord, signing_set, &mut rng2)
-                        });
-                    });
-                }
-                group.finish();
-            }
-
-            fn [<bench_mpc_online_sign_ $name_sign>](c: &mut Criterion) {
-                let thresholds = [2, 3, 5, 10, 20];
-                let mut group = c.benchmark_group(concat!("mpc_online_sign_", $name_sign));
-
-                for &t in &thresholds {
-                    let mut setup = None;
-                    group.bench_with_input(BenchmarkId::new("T", t), &t, |b, _| {
-                        let (coord, signers, signing_set, nonce) = setup.get_or_insert_with(|| {
-                            let mut rng = ChaCha20Rng::seed_from_u64(42);
-                            let (coord, signers) =
-                                dealer_free_keygen::<$level>(t, 2 * t - 1, &mut rng);
-                            let signing_set: Vec<PartyId> = (1..=(t as u32)).collect();
-                            let nonce = one_entry::<$level>(&coord, &signing_set, &mut rng);
-                            (coord, signers, signing_set, nonce)
-                        });
-                        let message = b"mpc benchmark";
-
-                        b.iter(|| {
-                            let c_tilde = compute_challenge_hash::<$level>(&nonce.w1, message, &coord.pk);
-                            let c_poly = sample_challenge_poly(c_tilde.as_ref(), <$level>::TAU);
-                            let mut z_shares: HashMap<PartyId, _> = HashMap::new();
-                            for &pid in signing_set.iter() {
-                                let signer = signers.iter().find(|s| s.party_id == pid).unwrap();
-                                let y_i = nonce.y_shares.get(&pid).unwrap();
-                                z_shares.insert(pid, compute_partial_response_mpc::<$level>(signer, y_i, &c_poly));
-                            }
-                            mpc_online_sign::<$level>(nonce, message, &z_shares, coord)
-                        });
-                    });
-                }
-                group.finish();
-            }
-        }
+/// The committee of threshold `t`, `n = 2T - 1`, at the parameter set `L`; panics (ending the
+/// benchmark before any work) if the library refuses it.
+fn committee<L: MlDsaLevel>(t: usize) -> Committee {
+    let committee = Committee {
+        parties: 2 * t - 1,
+        threshold: t,
     };
+    if let Err(e) = local::check::<L>(committee) {
+        panic!("mpc_bench: T = {t} is refused: {e}");
+    }
+    committee
 }
 
-bench_mpc_level!(MlDsa44, "44", "44");
-bench_mpc_level!(MlDsa65, "65", "65");
-bench_mpc_level!(MlDsa87, "87", "87");
+/// The environment variable that selects the parameter set (44, 65 or 87; default 65).
+const LEVEL_VARIABLE: &str = "TALUS_BENCH_LEVEL";
 
-criterion_group!(
-    benches,
-    bench_mpc_preprocess_44, bench_mpc_online_sign_44,
-    bench_mpc_preprocess_65, bench_mpc_online_sign_65,
-    bench_mpc_preprocess_87, bench_mpc_online_sign_87
-);
+/// The cells of the parameter set of [`LEVEL_VARIABLE`]; panics on another value.
+fn bench_protocol_attempt_at_level(c: &mut Criterion) {
+    let level = std::env::var(LEVEL_VARIABLE).unwrap_or_else(|_| String::from("65"));
+    match level.as_str() {
+        "44" => bench_protocol_attempt::<MlDsa44>(c, "protocol_attempt_44"),
+        "65" => bench_protocol_attempt::<MlDsa65>(c, "protocol_attempt_65"),
+        "87" => bench_protocol_attempt::<MlDsa87>(c, "protocol_attempt_87"),
+        other => panic!("mpc_bench: {LEVEL_VARIABLE}={other}: 44, 65 or 87"),
+    }
+}
+
+/// The cells `group/T/<T>` of the parameter set `L`, one per threshold of [`THRESHOLDS`].
+fn bench_protocol_attempt<L>(c: &mut Criterion, group: &str)
+where
+    L: MlDsaLevel + Send + Sync,
+    Key<L>: Sync,
+    AggregateOutcome<L>: Send,
+{
+    let committees: Vec<Committee> = THRESHOLDS.iter().map(|&t| committee::<L>(t)).collect();
+    let mut group = c.benchmark_group(group);
+    group.sample_size(SAMPLES);
+    group.sampling_mode(criterion::SamplingMode::Flat);
+    for committee in committees {
+        // Criterion calls the closure once per warm-up round and per sample, and only for
+        // selected cells: generate the key lazily, once.
+        let mut key: Option<Key<L>> = None;
+        let mut next_attempt = 0u64;
+        group.bench_with_input(
+            BenchmarkId::new("T", committee.threshold),
+            &committee,
+            |b, &committee| {
+                let key = key.get_or_insert_with(|| {
+                    local::keygen::<L>(committee, Randomness::Os).expect("keygen")
+                });
+                let request = Request {
+                    message: MESSAGE,
+                    randomness: Randomness::Os,
+                    entry: 0,
+                    signing_set: None,
+                    max_attempts: 1,
+                };
+                b.iter(|| {
+                    let number = next_attempt;
+                    next_attempt += 1;
+                    local::attempt(key, &request, number).expect("attempt")
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_protocol_attempt_at_level);
 criterion_main!(benches);

@@ -42,6 +42,7 @@ pub enum SubsetError {
     LeafMismatch(u32),
 }
 
+#[allow(clippy::type_complexity)] // a fixture's tuple, spelt out where it is used
 pub fn verify_w1_subset(
     holder_ids: &[u32],
     roster: &[[u8; 32]],
@@ -60,7 +61,10 @@ pub fn verify_w1_subset(
         }
     }
     if roster.len() != holder_ids.len() {
-        return Err(SubsetError::RosterCountMismatch { roster: roster.len(), holders: holder_ids.len() });
+        return Err(SubsetError::RosterCountMismatch {
+            roster: roster.len(),
+            holders: holder_ids.len(),
+        });
     }
     // The full ordered roster must hash to the expected aggregate (catches a changed, missing,
     // extra or reordered leaf and a changed aggregate).
@@ -85,7 +89,10 @@ pub fn verify_w1_subset(
         }
     }
     if revealed.len() != exp.len() {
-        return Err(SubsetError::RevealCountMismatch { revealed: revealed.len(), expected: exp.len() });
+        return Err(SubsetError::RevealCountMismatch {
+            revealed: revealed.len(),
+            expected: exp.len(),
+        });
     }
     let mut seen: BTreeSet<u32> = BTreeSet::new();
     for (id, _, _) in revealed {
@@ -123,7 +130,16 @@ mod tests {
     use rand_chacha::ChaCha20Rng;
 
     /// Fixed public TEST fixture (rows and salts from a public seed; not a hiding argument).
-    fn fixture(n: usize, seed: u64) -> (Vec<u32>, Vec<(u32, Vec<u8>, [u8; 32])>, Vec<[u8; 32]>, [u8; 32]) {
+    #[allow(clippy::type_complexity)] // a fixture's tuple, spelt out where it is used
+    fn fixture(
+        n: usize,
+        seed: u64,
+    ) -> (
+        Vec<u32>,
+        Vec<(u32, Vec<u8>, [u8; 32])>,
+        Vec<[u8; 32]>,
+        [u8; 32],
+    ) {
         let mut rng = ChaCha20Rng::seed_from_u64(seed);
         let ids: Vec<u32> = (1..=n as u32).collect();
         let mut revealed = Vec::new();
@@ -157,7 +173,9 @@ mod tests {
     }
 
     fn pick(all: &[(u32, Vec<u8>, [u8; 32])], ids: &[u32]) -> Vec<(u32, Vec<u8>, [u8; 32])> {
-        ids.iter().map(|id| all.iter().find(|r| r.0 == *id).unwrap().clone()).collect()
+        ids.iter()
+            .map(|id| all.iter().find(|r| r.0 == *id).unwrap().clone())
+            .collect()
     }
 
     #[test]
@@ -167,11 +185,18 @@ mod tests {
             let subs = subsets(n, 3);
             assert_eq!(subs.len(), if n == 5 { 10 } else { 56 });
             for s in &subs {
-                assert_eq!(verify_w1_subset(&ids, &roster, &com, s, &pick(&revealed, s)), Ok(()), "n={n} subset {s:?}");
+                assert_eq!(
+                    verify_w1_subset(&ids, &roster, &com, s, &pick(&revealed, s)),
+                    Ok(()),
+                    "n={n} subset {s:?}"
+                );
             }
             // Full set: the subset helper and the unchanged full-list verifier agree.
             assert!(verify_w1_sharing(&revealed, &com));
-            assert_eq!(verify_w1_subset(&ids, &roster, &com, &ids, &revealed), Ok(()));
+            assert_eq!(
+                verify_w1_subset(&ids, &roster, &com, &ids, &revealed),
+                Ok(())
+            );
             // The unchanged full-list verifier rejects a 3-row subset (it recomputes from the list).
             assert!(!verify_w1_sharing(&pick(&revealed, &subs[0]), &com));
         }
@@ -186,46 +211,103 @@ mod tests {
         // duplicate reveal (same id twice, one expected id missing)
         let mut dup = good.clone();
         dup[1] = dup[0].clone();
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &dup), Err(SubsetError::DuplicateReveal(1)));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &dup),
+            Err(SubsetError::DuplicateReveal(1))
+        );
         // missing reveal
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &good[..2]), Err(SubsetError::RevealCountMismatch { revealed: 2, expected: 3 }));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &good[..2]),
+            Err(SubsetError::RevealCountMismatch {
+                revealed: 2,
+                expected: 3
+            })
+        );
         // extra reveal
         let mut extra = good.clone();
         extra.push(pick(&revealed, &[2])[0].clone());
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &extra), Err(SubsetError::RevealCountMismatch { revealed: 4, expected: 3 }));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &extra),
+            Err(SubsetError::RevealCountMismatch {
+                revealed: 4,
+                expected: 3
+            })
+        );
         // unexpected id in place of an expected one
         let mut swap = good.clone();
         swap[2] = pick(&revealed, &[2])[0].clone();
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &swap), Err(SubsetError::UnexpectedReveal(2)));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &swap),
+            Err(SubsetError::UnexpectedReveal(2))
+        );
         // mislabelled id: holder 2's row presented as holder 3's
         let mut mis = good.clone();
         let r2 = pick(&revealed, &[2])[0].clone();
         mis[1] = (3, r2.1, r2.2);
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &mis), Err(SubsetError::LeafMismatch(3)));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &mis),
+            Err(SubsetError::LeafMismatch(3))
+        );
         // changed row, changed salt
         let mut row = good.clone();
         row[0].1[0] ^= 1;
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &row), Err(SubsetError::LeafMismatch(1)));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &row),
+            Err(SubsetError::LeafMismatch(1))
+        );
         let mut salt = good.clone();
         salt[2].2[5] ^= 0x80;
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &s, &salt), Err(SubsetError::LeafMismatch(5)));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &s, &salt),
+            Err(SubsetError::LeafMismatch(5))
+        );
         // changed leaf in the roster, reordered roster, changed aggregate
         let mut r = roster.clone();
         r[3][0] ^= 1;
-        assert_eq!(verify_w1_subset(&ids, &r, &com, &s, &good), Err(SubsetError::AggregateMismatch));
+        assert_eq!(
+            verify_w1_subset(&ids, &r, &com, &s, &good),
+            Err(SubsetError::AggregateMismatch)
+        );
         let mut ro = roster.clone();
         ro.swap(0, 1);
-        assert_eq!(verify_w1_subset(&ids, &ro, &com, &s, &good), Err(SubsetError::AggregateMismatch));
+        assert_eq!(
+            verify_w1_subset(&ids, &ro, &com, &s, &good),
+            Err(SubsetError::AggregateMismatch)
+        );
         let mut c2 = com;
         c2[31] ^= 1;
-        assert_eq!(verify_w1_subset(&ids, &roster, &c2, &s, &good), Err(SubsetError::AggregateMismatch));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &c2, &s, &good),
+            Err(SubsetError::AggregateMismatch)
+        );
         // roster/count mismatch
-        assert_eq!(verify_w1_subset(&ids, &roster[..4], &com, &s, &good), Err(SubsetError::RosterCountMismatch { roster: 4, holders: 5 }));
+        assert_eq!(
+            verify_w1_subset(&ids, &roster[..4], &com, &s, &good),
+            Err(SubsetError::RosterCountMismatch {
+                roster: 4,
+                holders: 5
+            })
+        );
         // malformed expectations: empty holders, duplicate holder, empty subset, duplicate expected, unknown expected
-        assert_eq!(verify_w1_subset(&[], &roster, &com, &s, &good), Err(SubsetError::EmptyHolders));
-        assert_eq!(verify_w1_subset(&[1, 2, 2, 4, 5], &roster, &com, &s, &good), Err(SubsetError::DuplicateHolder(2)));
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &[], &[]), Err(SubsetError::EmptyExpectation));
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &[1, 1, 3], &good), Err(SubsetError::DuplicateExpected(1)));
-        assert_eq!(verify_w1_subset(&ids, &roster, &com, &[1, 3, 9], &good), Err(SubsetError::ExpectedNotAHolder(9)));
+        assert_eq!(
+            verify_w1_subset(&[], &roster, &com, &s, &good),
+            Err(SubsetError::EmptyHolders)
+        );
+        assert_eq!(
+            verify_w1_subset(&[1, 2, 2, 4, 5], &roster, &com, &s, &good),
+            Err(SubsetError::DuplicateHolder(2))
+        );
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &[], &[]),
+            Err(SubsetError::EmptyExpectation)
+        );
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &[1, 1, 3], &good),
+            Err(SubsetError::DuplicateExpected(1))
+        );
+        assert_eq!(
+            verify_w1_subset(&ids, &roster, &com, &[1, 3, 9], &good),
+            Err(SubsetError::ExpectedNotAHolder(9))
+        );
     }
 }

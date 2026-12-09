@@ -4,10 +4,16 @@ version = "0.1.0"
 edition = "2021"
 description = "TALUS core cryptographic primitives: ring arithmetic, ML-DSA building blocks, BCC/CEF"
 license.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
+
+# Index loops that walk several coefficient arrays in step mirror the FIPS 204 pseudocode;
+# newer clippy flags them as `needless_range_loop` (style only), so the lint is off here.
+[lints.clippy]
+needless_range_loop = "allow"
 
 [dependencies]
 rand = { workspace = true }

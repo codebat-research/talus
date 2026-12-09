@@ -67,7 +67,9 @@ async fn networked_preprocess_pipeline_one_coordinate() {
 
             // 1. networked nonce-DKG → this party's own ŷ_h.
             let mut nd_rng = ChaCha20Rng::seed_from_u64(4000 + id as u64);
-            let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng).await.expect("nonce dkg");
+            let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng)
+                .await
+                .expect("nonce dkg");
             let yhat = out.contribution;
 
             // 2. LOCAL: ŵ_h = A·ŷ_h; coordinate (0,0); split + own mask.
@@ -81,14 +83,20 @@ async fn networked_preprocess_pipeline_one_coordinate() {
 
             // 3. bit-VSS ρ_h and ⌊ŵ_h/α⌋ to the committee (Phase-A→B bridge).
             let mut b_rng = ChaCha20Rng::seed_from_u64(6000 + id as u64);
-            let rho_held = bit_deal(&p, 1, rho, l_alpha, t, n, &mut b_rng).await.expect("bit_deal rho");
-            let w1h_held = bit_deal(&p, 2, w1h, m_width, t, n, &mut b_rng).await.expect("bit_deal w1h");
+            let rho_held = bit_deal(&p, 1, rho, l_alpha, t, n, &mut b_rng)
+                .await
+                .expect("bit_deal rho");
+            let w1h_held = bit_deal(&p, 2, w1h, m_width, t, n, &mut b_rng)
+                .await
+                .expect("bit_deal w1h");
 
             // 4. open B = Σ_h m_h  (scalar carried in S2Vec coeff [0][0]).
             let mut mvec = P::s2_zero();
             mvec.poly_mut(0).coeffs[0] = m_h as u32;
             let o_rng = ChaCha20Rng::seed_from_u64(8000 + id as u64);
-            let b_vec = deal_and_open_aggregate::<P>(&p, 10, &mvec, t, n, o_rng).await.expect("open B");
+            let b_vec = deal_and_open_aggregate::<P>(&p, 10, &mvec, t, n, o_rng)
+                .await
+                .expect("open B");
             let b_public = b_vec[0][0] as u64;
 
             // 5. networked CEF combine over the committee's shares.

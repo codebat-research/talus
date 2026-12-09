@@ -11,13 +11,16 @@
 //! Test vectors from: https://github.com/usnistgov/ACVP-Server/
 
 use serde::Deserialize;
-use sha3::{digest::{ExtendableOutput, Update, XofReader}, Shake256};
+use sha3::{
+    digest::{ExtendableOutput, Update, XofReader},
+    Shake256,
+};
 use std::path::Path;
 
 use talus_core::level::{MlDsa44, MlDsa65, MlDsa87, MlDsaLevel, PolyVecOps};
 use talus_core::mldsa::{decompose, high_bits, make_hint, power2round, sample_challenge_poly};
 use talus_core::params::{N, Q};
-use talus_core::types::{ThresholdPublicKey, ThresholdSignature, compute_c_tilde_from_mu};
+use talus_core::types::{compute_c_tilde_from_mu, ThresholdPublicKey, ThresholdSignature};
 
 fn hex_decode(s: &str) -> Vec<u8> {
     (0..s.len())
@@ -77,11 +80,17 @@ fn bit_pack_t0<P: MlDsaLevel>(poly: &talus_core::ring::Poly, out: &mut Vec<u8>) 
             bits_in_buf -= 8;
         }
     }
-    if bits_in_buf > 0 { out.push(bit_buf as u8); }
+    if bits_in_buf > 0 {
+        out.push(bit_buf as u8);
+    }
 }
 
 /// Bit-unpack η-bounded coefficients.
-fn bit_unpack_eta<P: MlDsaLevel>(data: &[u8], offset: &mut usize, poly: &mut talus_core::ring::Poly) {
+fn bit_unpack_eta<P: MlDsaLevel>(
+    data: &[u8],
+    offset: &mut usize,
+    poly: &mut talus_core::ring::Poly,
+) {
     let eta = P::ETA;
     let bitlen: u32 = if eta == 2 { 3 } else { 4 };
     let mask: u64 = (1u64 << bitlen) - 1;
@@ -106,7 +115,11 @@ fn bit_unpack_eta<P: MlDsaLevel>(data: &[u8], offset: &mut usize, poly: &mut tal
 }
 
 /// Bit-unpack t₀: 13 bits.
-fn bit_unpack_t0<P: MlDsaLevel>(data: &[u8], offset: &mut usize, poly: &mut talus_core::ring::Poly) {
+fn bit_unpack_t0<P: MlDsaLevel>(
+    data: &[u8],
+    offset: &mut usize,
+    poly: &mut talus_core::ring::Poly,
+) {
     let half = 1i32 << (P::D - 1);
     let mut bit_buf: u64 = 0;
     let mut bits_in_buf: u32 = 0;
@@ -130,16 +143,26 @@ fn bit_unpack_t0<P: MlDsaLevel>(data: &[u8], offset: &mut usize, poly: &mut talu
 
 /// FIPS 204 skEncode
 fn sk_encode<P: MlDsaLevel>(
-    rho: &[u8; 32], big_k: &[u8; 32], tr: &[u8; 64],
-    s1: &P::S1Vec, s2: &P::S2Vec, t0: &P::S2Vec,
+    rho: &[u8; 32],
+    big_k: &[u8; 32],
+    tr: &[u8; 64],
+    s1: &P::S1Vec,
+    s2: &P::S2Vec,
+    t0: &P::S2Vec,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(rho);
     out.extend_from_slice(big_k);
     out.extend_from_slice(tr);
-    for l in 0..P::L { bit_pack_eta::<P>(s1.poly(l), &mut out); }
-    for k in 0..P::K { bit_pack_eta::<P>(s2.poly(k), &mut out); }
-    for k in 0..P::K { bit_pack_t0::<P>(t0.poly(k), &mut out); }
+    for l in 0..P::L {
+        bit_pack_eta::<P>(s1.poly(l), &mut out);
+    }
+    for k in 0..P::K {
+        bit_pack_eta::<P>(s2.poly(k), &mut out);
+    }
+    for k in 0..P::K {
+        bit_pack_t0::<P>(t0.poly(k), &mut out);
+    }
     out
 }
 
@@ -159,7 +182,9 @@ fn sk_decode<P: MlDsaLevel>(data: &[u8]) -> Option<DecodedSk<P>> {
     let s2_bytes = P::K * N * eta_bits / 8;
     let t0_bytes = P::K * N * 13 / 8;
     let expected = 32 + 32 + 64 + s1_bytes + s2_bytes + t0_bytes;
-    if data.len() != expected { return None; }
+    if data.len() != expected {
+        return None;
+    }
     let mut rho = [0u8; 32];
     rho.copy_from_slice(&data[0..32]);
     let mut big_k = [0u8; 32];
@@ -168,12 +193,25 @@ fn sk_decode<P: MlDsaLevel>(data: &[u8]) -> Option<DecodedSk<P>> {
     tr.copy_from_slice(&data[64..128]);
     let mut offset = 128;
     let mut s1 = P::s1_zero();
-    for l in 0..P::L { bit_unpack_eta::<P>(data, &mut offset, s1.poly_mut(l)); }
+    for l in 0..P::L {
+        bit_unpack_eta::<P>(data, &mut offset, s1.poly_mut(l));
+    }
     let mut s2 = P::s2_zero();
-    for k in 0..P::K { bit_unpack_eta::<P>(data, &mut offset, s2.poly_mut(k)); }
+    for k in 0..P::K {
+        bit_unpack_eta::<P>(data, &mut offset, s2.poly_mut(k));
+    }
     let mut t0 = P::s2_zero();
-    for k in 0..P::K { bit_unpack_t0::<P>(data, &mut offset, t0.poly_mut(k)); }
-    Some(DecodedSk { rho, big_k, tr, s1, s2, t0 })
+    for k in 0..P::K {
+        bit_unpack_t0::<P>(data, &mut offset, t0.poly_mut(k));
+    }
+    Some(DecodedSk {
+        rho,
+        big_k,
+        tr,
+        s1,
+        s2,
+        t0,
+    })
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -204,7 +242,8 @@ fn acvp_keygen<P: MlDsaLevel>(xi: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
     for i in 0..P::K {
         let tp = t.poly_mut(i);
         for j in 0..N {
-            tp.coeffs[j] = ((as1.poly(i).coeffs[j] as u64 + s2.poly(i).coeffs[j] as u64) % Q as u64) as u32;
+            tp.coeffs[j] =
+                ((as1.poly(i).coeffs[j] as u64 + s2.poly(i).coeffs[j] as u64) % Q as u64) as u32;
         }
     }
 
@@ -221,7 +260,10 @@ fn acvp_keygen<P: MlDsaLevel>(xi: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
 
     // pkEncode via ThresholdPublicKey::to_bytes
     let pk = ThresholdPublicKey::<P> {
-        rho, t: P::s2_zero(), t1: t1.clone(), t0: t0.clone(),
+        rho,
+        t: P::s2_zero(),
+        t1: t1.clone(),
+        t0: t0.clone(),
     };
     let pk_bytes = pk.to_bytes();
 
@@ -237,7 +279,9 @@ fn acvp_keygen<P: MlDsaLevel>(xi: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
 // ══════════════════════════════════════════════════════════════════════════
 
 fn acvp_sign_internal<P: MlDsaLevel>(
-    sk: &DecodedSk<P>, mu: &[u8; 64], rnd: &[u8; 32],
+    sk: &DecodedSk<P>,
+    mu: &[u8; 64],
+    rnd: &[u8; 32],
 ) -> Option<Vec<u8>> {
     let a_matrix = P::expand_a(&sk.rho);
 
@@ -272,15 +316,18 @@ fn acvp_sign_internal<P: MlDsaLevel>(
                     ((y.poly(l).coeffs[n] as u64 + cs1_l.coeffs[n] as u64) % Q as u64) as u32;
             }
         }
-        if !z.check_norm(P::GAMMA1 - P::BETA) { continue; }
+        if !z.check_norm(P::GAMMA1 - P::BETA) {
+            continue;
+        }
 
         // r = w − c·s₂
         let mut w_minus_cs2 = P::s2_zero();
         for i in 0..P::K {
             let cs2_i = sk.s2.poly(i).mul_ntt(&c_poly);
             for j in 0..N {
-                w_minus_cs2.poly_mut(i).coeffs[j] =
-                    ((w.poly(i).coeffs[j] as u64 + Q as u64 - cs2_i.coeffs[j] as u64) % Q as u64) as u32;
+                w_minus_cs2.poly_mut(i).coeffs[j] = ((w.poly(i).coeffs[j] as u64 + Q as u64
+                    - cs2_i.coeffs[j] as u64)
+                    % Q as u64) as u32;
             }
         }
 
@@ -288,32 +335,48 @@ fn acvp_sign_internal<P: MlDsaLevel>(
         for i in 0..P::K {
             for j in 0..N {
                 let (_, r0) = decompose(w_minus_cs2.poly(i).coeffs[j], P::GAMMA2);
-                if r0.unsigned_abs() >= P::GAMMA2 - P::BETA { r0_bad = true; break; }
+                if r0.unsigned_abs() >= P::GAMMA2 - P::BETA {
+                    r0_bad = true;
+                    break;
+                }
             }
-            if r0_bad { break; }
+            if r0_bad {
+                break;
+            }
         }
-        if r0_bad { continue; }
+        if r0_bad {
+            continue;
+        }
 
         // c·t₀
         let mut ct0 = P::s2_zero();
         for i in 0..P::K {
             *ct0.poly_mut(i) = sk.t0.poly(i).mul_ntt(&c_poly);
         }
-        if (0..P::K).any(|i| !ct0.poly(i).check_norm(P::GAMMA2)) { continue; }
+        if (0..P::K).any(|i| !ct0.poly(i).check_norm(P::GAMMA2)) {
+            continue;
+        }
 
         // h = MakeHint(−ct₀, w − cs₂ + ct₀)
         let mut hints = Vec::new();
         for i in 0..P::K {
             for j in 0..N {
                 let ct0_j = ct0.poly(i).coeffs[j];
-                let w_prime_j = ((w_minus_cs2.poly(i).coeffs[j] as u64 + ct0_j as u64) % Q as u64) as u32;
-                let neg_ct0 = if ct0_j > Q / 2 { (Q - ct0_j) as i32 } else { -(ct0_j as i32) };
+                let w_prime_j =
+                    ((w_minus_cs2.poly(i).coeffs[j] as u64 + ct0_j as u64) % Q as u64) as u32;
+                let neg_ct0 = if ct0_j > Q / 2 {
+                    (Q - ct0_j) as i32
+                } else {
+                    -(ct0_j as i32)
+                };
                 if make_hint(neg_ct0, w_prime_j as i32, P::GAMMA2) {
                     hints.push((i, j));
                 }
             }
         }
-        if hints.len() > P::OMEGA { continue; }
+        if hints.len() > P::OMEGA {
+            continue;
+        }
 
         let sig = ThresholdSignature::<P>::new(c_tilde, z, hints);
         return Some(sig.to_bytes());
@@ -399,7 +462,9 @@ struct SigVerExpectedResult {
 
 fn acvp_dir() -> std::path::PathBuf {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-    Path::new(&manifest).join("../../acvp-vectors").to_path_buf()
+    Path::new(&manifest)
+        .join("../../acvp-vectors")
+        .to_path_buf()
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -407,7 +472,9 @@ fn acvp_dir() -> std::path::PathBuf {
 // ══════════════════════════════════════════════════════════════════════════
 
 fn run_keygen_level<P: MlDsaLevel>(
-    prompts: &[KeyGenPrompt], expected: &[KeyGenResult], label: &str,
+    prompts: &[KeyGenPrompt],
+    expected: &[KeyGenResult],
+    label: &str,
 ) -> (usize, usize) {
     let mut pass = 0;
     let mut fail = 0;
@@ -426,16 +493,30 @@ fn run_keygen_level<P: MlDsaLevel>(
         } else {
             fail += 1;
             if pk_hex != exp.pk {
-                eprintln!("  FAIL {} tc={}: pk mismatch (first diff byte ~{})",
-                    label, prompt.tc_id,
-                    pk_hex.chars().zip(exp.pk.chars())
-                        .position(|(a, b)| a != b).unwrap_or(pk_hex.len()) / 2);
+                eprintln!(
+                    "  FAIL {} tc={}: pk mismatch (first diff byte ~{})",
+                    label,
+                    prompt.tc_id,
+                    pk_hex
+                        .chars()
+                        .zip(exp.pk.chars())
+                        .position(|(a, b)| a != b)
+                        .unwrap_or(pk_hex.len())
+                        / 2
+                );
             }
             if sk_hex != exp.sk {
-                eprintln!("  FAIL {} tc={}: sk mismatch (first diff byte ~{})",
-                    label, prompt.tc_id,
-                    sk_hex.chars().zip(exp.sk.chars())
-                        .position(|(a, b)| a != b).unwrap_or(sk_hex.len()) / 2);
+                eprintln!(
+                    "  FAIL {} tc={}: sk mismatch (first diff byte ~{})",
+                    label,
+                    prompt.tc_id,
+                    sk_hex
+                        .chars()
+                        .zip(exp.sk.chars())
+                        .position(|(a, b)| a != b)
+                        .unwrap_or(sk_hex.len())
+                        / 2
+                );
             }
         }
     }
@@ -458,20 +539,37 @@ fn test_acvp_keygen() {
 
     let mut total_pass = 0;
     let mut total_fail = 0;
-    for (pg, eg) in prompt_data.test_groups.iter().zip(expected_data.test_groups.iter()) {
+    for (pg, eg) in prompt_data
+        .test_groups
+        .iter()
+        .zip(expected_data.test_groups.iter())
+    {
         let group: KeyGenGroup = serde_json::from_value(pg.clone()).unwrap();
         let exp_group: KeyGenExpected = serde_json::from_value(eg.clone()).unwrap();
         let (p, f) = match group.parameter_set.as_str() {
             "ML-DSA-44" => run_keygen_level::<MlDsa44>(&group.tests, &exp_group.tests, "ML-DSA-44"),
             "ML-DSA-65" => run_keygen_level::<MlDsa65>(&group.tests, &exp_group.tests, "ML-DSA-65"),
             "ML-DSA-87" => run_keygen_level::<MlDsa87>(&group.tests, &exp_group.tests, "ML-DSA-87"),
-            other => { eprintln!("  Unknown parameterSet: {}", other); continue; }
+            other => {
+                eprintln!("  Unknown parameterSet: {}", other);
+                continue;
+            }
         };
-        println!("  keyGen tgId={} {}: {}/{} passed", group.tg_id, group.parameter_set, p, p + f);
+        println!(
+            "  keyGen tgId={} {}: {}/{} passed",
+            group.tg_id,
+            group.parameter_set,
+            p,
+            p + f
+        );
         total_pass += p;
         total_fail += f;
     }
-    println!("keyGen total: {}/{} passed", total_pass, total_pass + total_fail);
+    println!(
+        "keyGen total: {}/{} passed",
+        total_pass,
+        total_pass + total_fail
+    );
     assert_eq!(total_fail, 0, "Some keyGen test vectors failed!");
     assert!(total_pass > 0, "no keyGen test vectors were exercised");
 }
@@ -481,8 +579,10 @@ fn test_acvp_keygen() {
 // ══════════════════════════════════════════════════════════════════════════
 
 fn run_siggen_internal_det<P: MlDsaLevel>(
-    tests: &[serde_json::Value], expected: &[serde_json::Value],
-    external_mu: bool, label: &str,
+    tests: &[serde_json::Value],
+    expected: &[serde_json::Value],
+    external_mu: bool,
+    label: &str,
 ) -> (usize, usize) {
     let mut pass = 0;
     let mut fail = 0;
@@ -496,7 +596,8 @@ fn run_siggen_internal_det<P: MlDsaLevel>(
             Some(s) => s,
             None => {
                 eprintln!("  FAIL {} tc={}: sk_decode failed", label, tc_id);
-                fail += 1; continue;
+                fail += 1;
+                continue;
             }
         };
 
@@ -521,20 +622,31 @@ fn run_siggen_internal_det<P: MlDsaLevel>(
             Some(s) => s,
             None => {
                 eprintln!("  FAIL {} tc={}: signing failed", label, tc_id);
-                fail += 1; continue;
+                fail += 1;
+                continue;
             }
         };
         let sig_hex = hex_encode(&sig_bytes);
 
-        let exp = expected.iter().find(|e| e["tcId"].as_u64().unwrap() as u32 == tc_id).unwrap();
+        let exp = expected
+            .iter()
+            .find(|e| e["tcId"].as_u64().unwrap() as u32 == tc_id)
+            .unwrap();
         let exp_sig = exp["signature"].as_str().unwrap();
         if sig_hex == exp_sig {
             pass += 1;
         } else {
             fail += 1;
-            let first_diff = sig_hex.chars().zip(exp_sig.chars())
-                .position(|(a, b)| a != b).unwrap_or(sig_hex.len()) / 2;
-            eprintln!("  FAIL {} tc={}: sig mismatch (first diff byte ~{})", label, tc_id, first_diff);
+            let first_diff = sig_hex
+                .chars()
+                .zip(exp_sig.chars())
+                .position(|(a, b)| a != b)
+                .unwrap_or(sig_hex.len())
+                / 2;
+            eprintln!(
+                "  FAIL {} tc={}: sig mismatch (first diff byte ~{})",
+                label, tc_id, first_diff
+            );
         }
     }
     (pass, fail)
@@ -556,28 +668,50 @@ fn test_acvp_siggen_internal() {
 
     let mut total_pass = 0;
     let mut total_fail = 0;
-    for (pg, eg) in prompt_data.test_groups.iter().zip(expected_data.test_groups.iter()) {
+    for (pg, eg) in prompt_data
+        .test_groups
+        .iter()
+        .zip(expected_data.test_groups.iter())
+    {
         let group: SigGenGroup = serde_json::from_value(pg.clone()).unwrap();
         let exp_group: serde_json::Value = eg.clone();
         let exp_tests = exp_group["tests"].as_array().unwrap();
 
         let iface = group.signature_interface.as_deref().unwrap_or("");
         let det = group.deterministic.unwrap_or(false);
-        if iface != "internal" || !det { continue; }
+        if iface != "internal" || !det {
+            continue;
+        }
 
         let ext_mu = group.external_mu.unwrap_or(false);
         let label = format!("{} int/det/extMu={}", group.parameter_set, ext_mu);
         let (p, f) = match group.parameter_set.as_str() {
-            "ML-DSA-44" => run_siggen_internal_det::<MlDsa44>(&group.tests, exp_tests, ext_mu, &label),
-            "ML-DSA-65" => run_siggen_internal_det::<MlDsa65>(&group.tests, exp_tests, ext_mu, &label),
-            "ML-DSA-87" => run_siggen_internal_det::<MlDsa87>(&group.tests, exp_tests, ext_mu, &label),
+            "ML-DSA-44" => {
+                run_siggen_internal_det::<MlDsa44>(&group.tests, exp_tests, ext_mu, &label)
+            }
+            "ML-DSA-65" => {
+                run_siggen_internal_det::<MlDsa65>(&group.tests, exp_tests, ext_mu, &label)
+            }
+            "ML-DSA-87" => {
+                run_siggen_internal_det::<MlDsa87>(&group.tests, exp_tests, ext_mu, &label)
+            }
             _ => continue,
         };
-        println!("  sigGen tgId={} {}: {}/{} passed", group.tg_id, label, p, p + f);
+        println!(
+            "  sigGen tgId={} {}: {}/{} passed",
+            group.tg_id,
+            label,
+            p,
+            p + f
+        );
         total_pass += p;
         total_fail += f;
     }
-    println!("sigGen (internal/det) total: {}/{} passed", total_pass, total_pass + total_fail);
+    println!(
+        "sigGen (internal/det) total: {}/{} passed",
+        total_pass,
+        total_pass + total_fail
+    );
     assert_eq!(total_fail, 0, "Some sigGen test vectors failed!");
     assert!(total_pass > 0, "no sigGen test vectors were exercised");
 }
@@ -587,8 +721,10 @@ fn test_acvp_siggen_internal() {
 // ══════════════════════════════════════════════════════════════════════════
 
 fn run_sigver_internal<P: MlDsaLevel>(
-    tests: &[serde_json::Value], expected: &[SigVerExpectedResult],
-    external_mu: bool, label: &str,
+    tests: &[serde_json::Value],
+    expected: &[SigVerExpectedResult],
+    external_mu: bool,
+    label: &str,
 ) -> (usize, usize) {
     let mut pass = 0;
     let mut fail = 0;
@@ -605,8 +741,13 @@ fn run_sigver_internal<P: MlDsaLevel>(
             Some(p) => p,
             None => {
                 let exp = expected.iter().find(|e| e.tc_id == tc_id).unwrap();
-                if !exp.test_passed { pass += 1; } else {
-                    eprintln!("  FAIL {} tc={}: pk_decode failed but expected pass", label, tc_id);
+                if !exp.test_passed {
+                    pass += 1;
+                } else {
+                    eprintln!(
+                        "  FAIL {} tc={}: pk_decode failed but expected pass",
+                        label, tc_id
+                    );
                     fail += 1;
                 }
                 continue;
@@ -617,8 +758,13 @@ fn run_sigver_internal<P: MlDsaLevel>(
             Some(s) => s,
             None => {
                 let exp = expected.iter().find(|e| e.tc_id == tc_id).unwrap();
-                if !exp.test_passed { pass += 1; } else {
-                    eprintln!("  FAIL {} tc={}: sig_decode failed but expected pass", label, tc_id);
+                if !exp.test_passed {
+                    pass += 1;
+                } else {
+                    eprintln!(
+                        "  FAIL {} tc={}: sig_decode failed but expected pass",
+                        label, tc_id
+                    );
                     fail += 1;
                 }
                 continue;
@@ -643,7 +789,10 @@ fn run_sigver_internal<P: MlDsaLevel>(
             pass += 1;
         } else {
             fail += 1;
-            eprintln!("  FAIL {} tc={}: got {} expected {}", label, tc_id, result, exp.test_passed);
+            eprintln!(
+                "  FAIL {} tc={}: got {} expected {}",
+                label, tc_id, result, exp.test_passed
+            );
         }
     }
     (pass, fail)
@@ -665,7 +814,11 @@ fn test_acvp_sigver_internal() {
 
     let mut total_pass = 0;
     let mut total_fail = 0;
-    for (pg, eg) in prompt_data.test_groups.iter().zip(expected_data.test_groups.iter()) {
+    for (pg, eg) in prompt_data
+        .test_groups
+        .iter()
+        .zip(expected_data.test_groups.iter())
+    {
         let group: SigVerGroup = serde_json::from_value(pg.clone()).unwrap();
         let exp_results: Vec<SigVerExpectedResult> = {
             let eg_obj: serde_json::Value = eg.clone();
@@ -673,21 +826,39 @@ fn test_acvp_sigver_internal() {
         };
 
         let iface = group.signature_interface.as_deref().unwrap_or("");
-        if iface != "internal" { continue; }
+        if iface != "internal" {
+            continue;
+        }
 
         let ext_mu = group.external_mu.unwrap_or(false);
         let label = format!("{} int/extMu={}", group.parameter_set, ext_mu);
         let (p, f) = match group.parameter_set.as_str() {
-            "ML-DSA-44" => run_sigver_internal::<MlDsa44>(&group.tests, &exp_results, ext_mu, &label),
-            "ML-DSA-65" => run_sigver_internal::<MlDsa65>(&group.tests, &exp_results, ext_mu, &label),
-            "ML-DSA-87" => run_sigver_internal::<MlDsa87>(&group.tests, &exp_results, ext_mu, &label),
+            "ML-DSA-44" => {
+                run_sigver_internal::<MlDsa44>(&group.tests, &exp_results, ext_mu, &label)
+            }
+            "ML-DSA-65" => {
+                run_sigver_internal::<MlDsa65>(&group.tests, &exp_results, ext_mu, &label)
+            }
+            "ML-DSA-87" => {
+                run_sigver_internal::<MlDsa87>(&group.tests, &exp_results, ext_mu, &label)
+            }
             _ => continue,
         };
-        println!("  sigVer tgId={} {}: {}/{} passed", group.tg_id, label, p, p + f);
+        println!(
+            "  sigVer tgId={} {}: {}/{} passed",
+            group.tg_id,
+            label,
+            p,
+            p + f
+        );
         total_pass += p;
         total_fail += f;
     }
-    println!("sigVer (internal) total: {}/{} passed", total_pass, total_pass + total_fail);
+    println!(
+        "sigVer (internal) total: {}/{} passed",
+        total_pass,
+        total_pass + total_fail
+    );
     assert_eq!(total_fail, 0, "Some sigVer test vectors failed!");
     assert!(total_pass > 0, "no sigVer test vectors were exercised");
 }

@@ -23,7 +23,6 @@
 //! `aws-lc-rs`) so the build needs no C toolchain.
 
 use std::fs;
-use std::io::BufReader;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -34,7 +33,10 @@ use rcgen::{
 };
 use tokio_rustls::rustls::{
     crypto::ring,
-    pki_types::{CertificateDer, PrivateKeyDer},
+    pki_types::{
+        pem::{self, PemObject},
+        CertificateDer, PrivateKeyDer,
+    },
     server::WebPkiClientVerifier,
     ClientConfig, RootCertStore, ServerConfig,
 };
@@ -67,9 +69,10 @@ pub fn generate_test_pki(dir: &Path) -> Result<()> {
     let ca_key = KeyPair::generate().context("generate CA key")?;
     let mut ca_params =
         CertificateParams::new(Vec::<String>::new()).context("build CA parameters")?;
-    ca_params
-        .distinguished_name
-        .push(DnType::CommonName, "TALUS TEST CA (do not use in production)");
+    ca_params.distinguished_name.push(
+        DnType::CommonName,
+        "TALUS TEST CA (do not use in production)",
+    );
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
     let ca_cert = ca_params.self_signed(&ca_key).context("self-sign CA")?;
@@ -107,8 +110,8 @@ fn end_entity(
     ca_key: &KeyPair,
 ) -> Result<(Certificate, KeyPair)> {
     let key = KeyPair::generate().context("generate end-entity key")?;
-    let mut params =
-        CertificateParams::new(vec![dns_name.to_string()]).context("build end-entity parameters")?;
+    let mut params = CertificateParams::new(vec![dns_name.to_string()])
+        .context("build end-entity parameters")?;
     params.distinguished_name.push(DnType::CommonName, dns_name);
     params.is_ca = IsCa::ExplicitNoCa;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
@@ -138,7 +141,7 @@ pub fn server_config(certs_dir: &Path) -> Result<Arc<ServerConfig>> {
     let certs = load_certs(&certs_dir.join(SIGNER_CERT_FILE))?;
     let key = load_key(&certs_dir.join(SIGNER_KEY_FILE))?;
 
-    let config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let config = ServerConfig::builder_with_provider(ring_provider())
         .with_safe_default_protocol_versions()
         .context("select TLS protocol versions")?
         .with_client_cert_verifier(verifier)
@@ -154,7 +157,7 @@ pub fn client_config(certs_dir: &Path) -> Result<Arc<ClientConfig>> {
     let certs = load_certs(&certs_dir.join(COORDINATOR_CERT_FILE))?;
     let key = load_key(&certs_dir.join(COORDINATOR_KEY_FILE))?;
 
-    let config = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let config = ClientConfig::builder_with_provider(ring_provider())
         .with_safe_default_protocol_versions()
         .context("select TLS protocol versions")?
         .with_root_certificates(roots)
@@ -163,10 +166,18 @@ pub fn client_config(certs_dir: &Path) -> Result<Arc<ClientConfig>> {
     Ok(Arc::new(config))
 }
 
+/// The `ring` crypto provider (no C toolchain needed). rustls 0.23.48 deprecates
+/// `ring::default_provider` because `ring` offers no post-quantum (hybrid) key exchange; this
+/// transport uses classical TLS key exchange, as before. Moving to a post-quantum key exchange
+/// means switching to the `aws-lc-rs` provider, which needs a C toolchain.
+#[allow(deprecated)]
+fn ring_provider() -> Arc<tokio_rustls::rustls::crypto::CryptoProvider> {
+    Arc::new(ring::default_provider())
+}
+
 fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>> {
     let data = fs::read(path).with_context(|| format!("read certificate {}", path.display()))?;
-    let mut reader = BufReader::new(&data[..]);
-    let certs = rustls_pemfile::certs(&mut reader)
+    let certs = CertificateDer::pem_slice_iter(&data)
         .collect::<std::result::Result<Vec<_>, _>>()
         .with_context(|| format!("parse certificates from {}", path.display()))?;
     if certs.is_empty() {
@@ -177,11 +188,13 @@ fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>> {
 
 fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>> {
     let data = fs::read(path).with_context(|| format!("read private key {}", path.display()))?;
-    let mut reader = BufReader::new(&data[..]);
-    let key = rustls_pemfile::private_key(&mut reader)
-        .with_context(|| format!("parse private key from {}", path.display()))?
-        .ok_or_else(|| anyhow::anyhow!("no private key found in {}", path.display()))?;
-    Ok(key)
+    match PrivateKeyDer::from_pem_slice(&data) {
+        Ok(key) => Ok(key),
+        Err(pem::Error::NoItemsFound) => {
+            anyhow::bail!("no private key found in {}", path.display())
+        }
+        Err(e) => Err(e).with_context(|| format!("parse private key from {}", path.display())),
+    }
 }
 
 fn load_root_store(ca_path: &Path) -> Result<RootCertStore> {

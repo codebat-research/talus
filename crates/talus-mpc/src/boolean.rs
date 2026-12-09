@@ -5,7 +5,7 @@
 //! simplification:
 //!   * addition / XOR is sharewise ([`bxor`]);
 //!   * AND is the real GRR/BGW honest-majority multiplication over `GF(2^8)`
-//!     ([`band`]) — each party re-shares the field product of its two shares,
+//!     (`band`) — each party re-shares the field product of its two shares,
 //!     combined by Lagrange-at-`0`. Needs `n >= 2T-1`; uses only real Shamir
 //!     over the field, no triples and no OT.
 //!
@@ -66,7 +66,12 @@ pub struct BitShare {
 
 /// `[[secret]]_2` — a degree-`(threshold-1)` Shamir sharing of a `GF(2^8)` value
 /// to `n` parties (points `1..=n`). Callers share a bit by passing `0` or `1`.
-pub fn bshare(secret: u8, threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<Vec<BitShare>> {
+pub fn bshare(
+    secret: u8,
+    threshold: usize,
+    n: usize,
+    rng: &mut ChaCha20Rng,
+) -> Result<Vec<BitShare>> {
     if threshold < 1 || threshold > n || n > 255 {
         return Err(TalusError::InvalidParameter("bshare: bad (threshold, n)"));
     }
@@ -119,41 +124,48 @@ pub fn bxor(x: &[BitShare], y: &[BitShare]) -> Vec<BitShare> {
         .zip(y.iter())
         .map(|(a, b)| {
             debug_assert_eq!(a.x, b.x);
-            BitShare { x: a.x, value: a.value ^ b.value }
+            BitShare {
+                x: a.x,
+                value: a.value ^ b.value,
+            }
         })
         .collect()
 }
 
-/// `[[x AND y]]_2` — one real GRR/BGW honest-majority multiplication over
-/// `GF(2^8)`. Requires the full `n`-share vectors with `n >= 2*threshold - 1`.
-pub fn band(
-    x: &[BitShare],
-    y: &[BitShare],
-    threshold: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<Vec<BitShare>> {
-    let n = x.len();
-    if y.len() != n {
-        return Err(TalusError::InvalidParameter("band: share-count mismatch"));
-    }
-    if n + 1 < 2 * threshold {
-        // (n >= 2*threshold - 1 rewritten to avoid a usize underflow at threshold == 0)
-        return Err(TalusError::InvalidParameter(
-            "band: honest-majority AND needs n >= 2*threshold - 1",
-        ));
-    }
-    crate::commstats::add_grr_and();
-    let ids: Vec<u8> = x.iter().map(|s| s.x).collect();
-    let mut acc: Vec<BitShare> = ids.iter().map(|&xx| BitShare { x: xx, value: 0 }).collect();
-    for (i, (xi, yi)) in x.iter().zip(y.iter()).enumerate() {
-        let p = gf_mul(xi.value, yi.value); // party i's point on the degree-2(t-1) product poly
-        let reshared = bshare(p, threshold, n, rng)?;
-        let lam = lagrange0(&ids, i);
-        for k in 0..n {
-            acc[k].value ^= gf_mul(lam, reshared[k].value);
+test_pub! {
+    /// `[[x AND y]]_2` — one real GRR/BGW honest-majority multiplication over
+    /// `GF(2^8)`. Requires the full `n`-share vectors with `n >= 2*threshold - 1`.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn band(
+        x: &[BitShare],
+        y: &[BitShare],
+        threshold: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Vec<BitShare>> {
+        let n = x.len();
+        if y.len() != n {
+            return Err(TalusError::InvalidParameter("band: share-count mismatch"));
         }
+        if n + 1 < 2 * threshold {
+            // (n >= 2*threshold - 1 rewritten to avoid a usize underflow at threshold == 0)
+            return Err(TalusError::InvalidParameter(
+                "band: honest-majority AND needs n >= 2*threshold - 1",
+            ));
+        }
+        crate::commstats::add_grr_and();
+        let ids: Vec<u8> = x.iter().map(|s| s.x).collect();
+        let mut acc: Vec<BitShare> = ids.iter().map(|&xx| BitShare { x: xx, value: 0 }).collect();
+        for (i, (xi, yi)) in x.iter().zip(y.iter()).enumerate() {
+            let p = gf_mul(xi.value, yi.value); // party i's point on the degree-2(t-1) product poly
+            let reshared = bshare(p, threshold, n, rng)?;
+            let lam = lagrange0(&ids, i);
+            for k in 0..n {
+                acc[k].value ^= gf_mul(lam, reshared[k].value);
+            }
+        }
+        Ok(acc)
     }
-    Ok(acc)
 }
 
 #[cfg(test)]

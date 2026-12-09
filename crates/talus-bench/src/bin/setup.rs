@@ -10,10 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use talus_core::level::{MlDsa44, MlDsa65, MlDsa87, MlDsaLevel};
-use talus_mpc::{
-    keygen::dealer_free_keygen,
-    preprocess::batch_preprocess_mpc,
-};
+use talus_mpc::{keygen::dealer_free_keygen, legacy_cef::preprocess::batch_preprocess_mpc};
 
 #[derive(Parser, Debug)]
 #[command(name = "setup", about = "Generate TALUS keys and preprocessing state")]
@@ -51,11 +48,16 @@ fn run_setup<P: MlDsaLevel>(cli: &Cli) -> Result<()> {
         cli.threshold, cli.parties, cli.seed, cli.level
     );
 
+    // Reject a committee the library CEF path cannot preprocess for, before generating keys.
+    talus_mpc::legacy_cef::check_library_params::<P>(cli.threshold, cli.parties)
+        .map_err(anyhow::Error::new)?;
+
     let mut rng = ChaCha20Rng::seed_from_u64(cli.seed);
     let (coordinator, signers) = dealer_free_keygen::<P>(cli.threshold, cli.parties, &mut rng);
 
     let coord_path = cli.output.join("coordinator.bin");
-    let coord_bytes = bincode::serialize(&coordinator).context("Failed to serialize coordinator")?;
+    let coord_bytes =
+        bincode::serialize(&coordinator).context("Failed to serialize coordinator")?;
     write_file(&coord_path, &coord_bytes)?;
     println!("  Saved coordinator state -> {}", coord_path.display());
 
@@ -63,19 +65,34 @@ fn run_setup<P: MlDsaLevel>(cli: &Cli) -> Result<()> {
         let signer_path = cli.output.join(format!("signer_{}.bin", signer.party_id));
         let signer_bytes = bincode::serialize(signer).context("Failed to serialize signer")?;
         write_file(&signer_path, &signer_bytes)?;
-        println!("  Saved signer {} state -> {}", signer.party_id, signer_path.display());
+        println!(
+            "  Saved signer {} state -> {}",
+            signer.party_id,
+            signer_path.display()
+        );
     }
 
     let signing_set: Vec<u32> = (1..=(cli.threshold as u32)).collect();
-    println!("\nRunning preprocessing for signing set {:?} (batch={}) ...", signing_set, cli.batch);
+    println!(
+        "\nRunning preprocessing for signing set {:?} (batch={}) ...",
+        signing_set, cli.batch
+    );
 
     let nonces = batch_preprocess_mpc::<P>(&coordinator, &signing_set, cli.batch, &mut rng);
 
     if nonces.is_empty() {
-        anyhow::bail!("No BCC-passing nonces produced from batch of {}.", cli.batch);
+        anyhow::bail!(
+            "No BCC-passing nonces produced from batch of {}.",
+            cli.batch
+        );
     }
 
-    println!("  BCC pass rate: {}/{} ({:.1}%)", nonces.len(), cli.batch, 100.0 * nonces.len() as f64 / cli.batch as f64);
+    println!(
+        "  BCC pass rate: {}/{} ({:.1}%)",
+        nonces.len(),
+        cli.batch,
+        100.0 * nonces.len() as f64 / cli.batch as f64
+    );
 
     // storage export: each consumer gets its own projection in its own directory
     // (coordinator: no nonce share; signer <pid>: only its own share). The replicated
@@ -96,8 +113,12 @@ fn run_setup<P: MlDsaLevel>(cli: &Cli) -> Result<()> {
             let export = nonce
                 .export_for_signer(pid)
                 .with_context(|| format!("nonce {i}: no share for signer {pid}"))?;
-            let bytes = bincode::serialize(&export).context("Failed to serialize signer nonce export")?;
-            write_file(&cli.output.join(format!("signer_{pid}_nonces")).join(&name), &bytes)?;
+            let bytes =
+                bincode::serialize(&export).context("Failed to serialize signer nonce export")?;
+            write_file(
+                &cli.output.join(format!("signer_{pid}_nonces")).join(&name),
+                &bytes,
+            )?;
         }
     }
     println!(
@@ -106,7 +127,13 @@ fn run_setup<P: MlDsaLevel>(cli: &Cli) -> Result<()> {
         signing_set
     );
 
-    println!("\nDone. Generated T={}, N={}, saved {} nonces to {}", cli.threshold, cli.parties, nonces.len(), cli.output.display());
+    println!(
+        "\nDone. Generated T={}, N={}, saved {} nonces to {}",
+        cli.threshold,
+        cli.parties,
+        nonces.len(),
+        cli.output.display()
+    );
     Ok(())
 }
 
@@ -119,7 +146,11 @@ fn real_main() -> Result<()> {
     let cli = Cli::parse();
 
     if cli.threshold < 1 || cli.threshold > cli.parties {
-        anyhow::bail!("Threshold {} must be in [1, {}]", cli.threshold, cli.parties);
+        anyhow::bail!(
+            "Threshold {} must be in [1, {}]",
+            cli.threshold,
+            cli.parties
+        );
     }
 
     match cli.level {

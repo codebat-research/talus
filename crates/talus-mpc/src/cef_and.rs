@@ -39,8 +39,8 @@ pub fn gen_and_triple(
     rng: &mut ChaCha20Rng,
 ) -> Result<BeaverAndTriple> {
     use rand::Rng;
-    let av = (rng.gen::<u8>() & 1) as u8;
-    let bv = (rng.gen::<u8>() & 1) as u8;
+    let av = rng.gen::<u8>() & 1;
+    let bv = rng.gen::<u8>() & 1;
     let cv = av & bv;
     Ok(BeaverAndTriple {
         a: bshare(av, threshold, n, rng)?,
@@ -78,7 +78,10 @@ pub fn bopen_checked(shares: &[BitShare], threshold: usize) -> Result<u8> {
     // Input contract: points must be nonzero and pairwise distinct BEFORE any interpolation.
     // Valid for ANY nonzero subset (no 1..n convention here); rejects duplicate-point records that
     // otherwise make release arithmetic use gf_inv(0) = 0.
-    check_points_distinct_nonzero(shares.iter().map(|s| s.x), "bopen_checked: zero or duplicate evaluation point")?;
+    check_points_distinct_nonzero(
+        shares.iter().map(|s| s.x),
+        "bopen_checked: zero or duplicate evaluation point",
+    )?;
 
     // Fast path: reconstruct from the first T and check the rest agree.
     let base0 = &shares[..threshold];
@@ -109,8 +112,11 @@ pub fn bopen_checked(shares: &[BitShare], threshold: usize) -> Result<u8> {
     for combo in crate::dkg::combinations(n, threshold) {
         let base: Vec<BitShare> = combo.iter().map(|&i| shares[i]).collect();
         let candidate = boolean::bopen(&base);
-        let agree = shares.iter().filter(|s| bit_share_on_poly(&base, candidate, s)).count();
-        if best.as_ref().map_or(true, |(a, _, _)| agree > *a) {
+        let agree = shares
+            .iter()
+            .filter(|s| bit_share_on_poly(&base, candidate, s))
+            .count();
+        if best.as_ref().is_none_or(|(a, _, _)| agree > *a) {
             best = Some((agree, candidate, base));
         }
     }
@@ -158,7 +164,8 @@ pub fn check_points_distinct_nonzero(
 /// Input contract: a sharing's evaluation points must be exactly `expected`, position by
 /// position. Callers pass the committee point list they actually hold; no convention is imposed here.
 pub fn check_points_exact(shares: &[BitShare], expected: &[u8], ctx: &'static str) -> Result<()> {
-    if shares.len() != expected.len() || shares.iter().zip(expected.iter()).any(|(s, &e)| s.x != e) {
+    if shares.len() != expected.len() || shares.iter().zip(expected.iter()).any(|(s, &e)| s.x != e)
+    {
         return Err(TalusError::InvalidParameter(ctx));
     }
     Ok(())
@@ -170,7 +177,10 @@ pub fn check_points_exact(shares: &[BitShare], expected: &[u8], ctx: &'static st
 pub(crate) fn xor_public_bit(shares: &[BitShare], p: u8) -> Vec<BitShare> {
     shares
         .iter()
-        .map(|s| BitShare { x: s.x, value: s.value ^ p })
+        .map(|s| BitShare {
+            x: s.x,
+            value: s.value ^ p,
+        })
         .collect()
 }
 
@@ -184,18 +194,31 @@ pub fn authenticated_and(
     threshold: usize,
 ) -> Result<Vec<BitShare>> {
     if x.len() != y.len() || x.len() != triple.a.len() {
-        return Err(TalusError::InvalidParameter("authenticated_and: share-count mismatch"));
+        return Err(TalusError::InvalidParameter(
+            "authenticated_and: share-count mismatch",
+        ));
     }
     // Input contract: the gate's committee is the point list of its triple (dealt by
     // `gen_and_triple` -> `bshare` at the committee points). Those points must be nonzero and distinct,
     // and every operand and triple component must carry exactly them, in order, BEFORE the sharewise
     // XOR (`bxor` only debug-asserts point equality).
     let expected: Vec<u8> = triple.a.iter().map(|s| s.x).collect();
-    check_points_distinct_nonzero(expected.iter().copied(), "authenticated_and: triple points zero or duplicate")?;
+    check_points_distinct_nonzero(
+        expected.iter().copied(),
+        "authenticated_and: triple points zero or duplicate",
+    )?;
     check_points_exact(x, &expected, "authenticated_and: x points != triple points")?;
     check_points_exact(y, &expected, "authenticated_and: y points != triple points")?;
-    check_points_exact(&triple.b, &expected, "authenticated_and: triple.b points mismatch")?;
-    check_points_exact(&triple.c, &expected, "authenticated_and: triple.c points mismatch")?;
+    check_points_exact(
+        &triple.b,
+        &expected,
+        "authenticated_and: triple.b points mismatch",
+    )?;
+    check_points_exact(
+        &triple.c,
+        &expected,
+        "authenticated_and: triple.c points mismatch",
+    )?;
     crate::commstats::add_auth_and();
     crate::commstats::add_bit_opens(2);
     // d = x ⊕ a, e = y ⊕ b, opened with a consistency check (abort) (only these 1-bit values
@@ -236,7 +259,11 @@ mod tests {
                 let y = bshare(yv, threshold, n, &mut rng).unwrap();
                 let t = gen_and_triple(threshold, n, &mut rng).unwrap();
                 let z = authenticated_and(&x, &y, &t, threshold).unwrap();
-                assert_eq!(bopen(&z[..threshold]), xv & yv, "AND wrong at x={xv} y={yv}");
+                assert_eq!(
+                    bopen(&z[..threshold]),
+                    xv & yv,
+                    "AND wrong at x={xv} y={yv}"
+                );
             }
         }
     }
@@ -298,12 +325,25 @@ mod tests {
         }
         for nonbit in [2u8, 3, 0x57, 0xff] {
             let sh = bshare(nonbit, threshold, n, &mut rng).unwrap();
-            assert_eq!(bopen_checked(&sh, threshold).unwrap(), nonbit, "consistency check alone accepts a non-bit secret");
-            assert!(matches!(bopen_bit(&sh, threshold), Err(TalusError::InvalidParameter(_))), "non-bit secret must be ill-typed");
+            assert_eq!(
+                bopen_checked(&sh, threshold).unwrap(),
+                nonbit,
+                "consistency check alone accepts a non-bit secret"
+            );
+            assert!(
+                matches!(
+                    bopen_bit(&sh, threshold),
+                    Err(TalusError::InvalidParameter(_))
+                ),
+                "non-bit secret must be ill-typed"
+            );
         }
         let mut sh = bshare(1, threshold, n, &mut rng).unwrap();
         sh[4].value ^= 0x10; // one corrupt share off the polynomial (legal bit underneath)
-        assert!(matches!(bopen_bit(&sh, threshold), Err(TalusError::InconsistentShares(_))));
+        assert!(matches!(
+            bopen_bit(&sh, threshold),
+            Err(TalusError::InconsistentShares(_))
+        ));
     }
 
     /// Specified corrupt-share cases only (t = 1 of n = 5, T = 3): a share resent ON the honest
@@ -320,14 +360,23 @@ mod tests {
         rushed[4].value = sh[4].value; // t = 1 corrupt party (id 5) resends the on-polynomial value
         assert_eq!(bopen_bit(&rushed, threshold).unwrap(), 1);
         rushed[4].value ^= 1; // off-polynomial
-        assert!(matches!(bopen_bit(&rushed, threshold), Err(TalusError::InconsistentShares(_))));
+        assert!(matches!(
+            bopen_bit(&rushed, threshold),
+            Err(TalusError::InconsistentShares(_))
+        ));
         let x_nonbit = bshare(2, threshold, n, &mut rng).unwrap();
         let y = bshare(1, threshold, n, &mut rng).unwrap();
         let tri = gen_and_triple(threshold, n, &mut rng).unwrap();
-        assert!(matches!(authenticated_and(&x_nonbit, &y, &tri, threshold), Err(TalusError::InvalidParameter(_))));
+        assert!(matches!(
+            authenticated_and(&x_nonbit, &y, &tri, threshold),
+            Err(TalusError::InvalidParameter(_))
+        ));
         let x_bit = bshare(1, threshold, n, &mut rng).unwrap();
         let tri2 = gen_and_triple(threshold, n, &mut rng).unwrap();
-        assert_eq!(boolean::bopen(&authenticated_and(&x_bit, &y, &tri2, threshold).unwrap()[..threshold]), 1);
+        assert_eq!(
+            boolean::bopen(&authenticated_and(&x_bit, &y, &tri2, threshold).unwrap()[..threshold]),
+            1
+        );
     }
 
     /// A corrupt share among the FIRST `threshold` boolean shares must be reported with
@@ -340,7 +389,9 @@ mod tests {
         // Corrupt party 1 (index 0) — inside the base the old code trusted.
         shares[0].value ^= 1;
         match bopen_checked(&shares, threshold) {
-            Err(TalusError::InconsistentShares(p)) => assert_eq!(p, 1, "must report corrupt party 1"),
+            Err(TalusError::InconsistentShares(p)) => {
+                assert_eq!(p, 1, "must report corrupt party 1")
+            }
             other => panic!("expected InconsistentShares(1), got {other:?}"),
         }
     }

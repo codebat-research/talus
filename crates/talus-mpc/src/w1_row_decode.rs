@@ -35,12 +35,20 @@ pub enum W1DecodeError {
     /// A public-zero padding position reconstructed to 1.
     NonzeroPadding { index: usize },
     /// A decoded coefficient is not a canonical HighBits value.
-    OutOfRange { coord: usize, value: u32, w1_max: u64 },
+    OutOfRange {
+        coord: usize,
+        value: u32,
+        w1_max: u64,
+    },
 }
 
 /// Coefficient width of the FIPS 204 `w1Encode` at level `P` (4 for ML-DSA-65/87, 6 for ML-DSA-44).
 pub fn w1_value_bits<P: MlDsaLevel>() -> usize {
-    if P::W1_MAX <= 16 { 4 } else { 6 }
+    if P::W1_MAX <= 16 {
+        4
+    } else {
+        6
+    }
 }
 
 /// Decode a reconstructed `⟨w1⟩` bit vector into canonical HighBits coefficients, or reject.
@@ -50,12 +58,18 @@ pub fn decode_reconstructed_w1_bits<P: MlDsaLevel>(
 ) -> Result<P::S2Vec, W1DecodeError> {
     let value_bits = w1_value_bits::<P>();
     if row_bits < value_bits || row_bits > 32 {
-        return Err(W1DecodeError::UnsupportedRowBits { row_bits, value_bits });
+        return Err(W1DecodeError::UnsupportedRowBits {
+            row_bits,
+            value_bits,
+        });
     }
     let coords = P::K * N;
     let expected = coords * row_bits;
     if bits.len() != expected {
-        return Err(W1DecodeError::LengthMismatch { got: bits.len(), expected });
+        return Err(W1DecodeError::LengthMismatch {
+            got: bits.len(),
+            expected,
+        });
     }
     // Typed check on every reconstructed position before any decoding.
     for (index, &value) in bits.iter().enumerate() {
@@ -76,7 +90,11 @@ pub fn decode_reconstructed_w1_bits<P: MlDsaLevel>(
             value |= (bits[base + i] as u32) << i;
         }
         if (value as u64) >= P::W1_MAX {
-            return Err(W1DecodeError::OutOfRange { coord, value, w1_max: P::W1_MAX });
+            return Err(W1DecodeError::OutOfRange {
+                coord,
+                value,
+                w1_max: P::W1_MAX,
+            });
         }
         w1.poly_mut(coord / N).coeffs[coord % N] = value;
     }
@@ -129,9 +147,13 @@ mod tests {
         fips.poly_mut(0).coeffs[0] = 0;
         flat[1] = (P::W1_MAX - 1) as u32;
         fips.poly_mut(0).coeffs[1] = (P::W1_MAX - 1) as u32;
-        let dec = decode_reconstructed_w1_bits::<P>(&encode::<P>(&flat, row_bits), row_bits).unwrap();
+        let dec =
+            decode_reconstructed_w1_bits::<P>(&encode::<P>(&flat, row_bits), row_bits).unwrap();
         for j in 0..coords {
-            assert_eq!(dec.poly(j / N).coeffs[j % N], fips.poly(j / N).coeffs[j % N]);
+            assert_eq!(
+                dec.poly(j / N).coeffs[j % N],
+                fips.poly(j / N).coeffs[j % N]
+            );
         }
         let mu = [7u8; 64];
         assert_eq!(
@@ -157,7 +179,13 @@ mod tests {
             for &pos in &[0usize, 3, 4, 10] {
                 let mut b = good.clone();
                 b[pos] = v;
-                assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa65>(&b, 11)), W1DecodeError::NonBit { index: pos, value: v });
+                assert_eq!(
+                    err(decode_reconstructed_w1_bits::<MlDsa65>(&b, 11)),
+                    W1DecodeError::NonBit {
+                        index: pos,
+                        value: v
+                    }
+                );
             }
         }
     }
@@ -167,28 +195,71 @@ mod tests {
         let coords = MlDsa44::K * N;
         let mut b = encode::<MlDsa44>(&vec![0u32; coords], 11);
         b[11 * 5 + 7] = 1;
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa44>(&b, 11)), W1DecodeError::NonzeroPadding { index: 11 * 5 + 7 });
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa44>(&b, 11)),
+            W1DecodeError::NonzeroPadding { index: 11 * 5 + 7 }
+        );
         // ML-DSA-44: W1_MAX = 44; the 6-bit values 44..63 are rejected.
         for v in 44u32..64 {
             let mut c = vec![0u32; coords];
             c[9] = v;
-            assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa44>(&encode::<MlDsa44>(&c, 6), 6)), W1DecodeError::OutOfRange { coord: 9, value: v, w1_max: 44 });
+            assert_eq!(
+                err(decode_reconstructed_w1_bits::<MlDsa44>(
+                    &encode::<MlDsa44>(&c, 6),
+                    6
+                )),
+                W1DecodeError::OutOfRange {
+                    coord: 9,
+                    value: v,
+                    w1_max: 44
+                }
+            );
         }
         // ML-DSA-65: every 4-bit value is canonical (W1_MAX = 16); padding is the only extra test.
         let coords65 = MlDsa65::K * N;
         let mut p = encode::<MlDsa65>(&vec![15u32; coords65], 11);
         p[4] = 1;
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa65>(&p, 11)), W1DecodeError::NonzeroPadding { index: 4 });
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa65>(&p, 11)),
+            W1DecodeError::NonzeroPadding { index: 4 }
+        );
     }
 
     #[test]
     fn rejects_wrong_shapes() {
         let coords = MlDsa65::K * N;
         let b = encode::<MlDsa65>(&vec![1u32; coords], 11);
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa65>(&b[..b.len() - 1], 11)), W1DecodeError::LengthMismatch { got: b.len() - 1, expected: b.len() });
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa65>(&b, 3)), W1DecodeError::UnsupportedRowBits { row_bits: 3, value_bits: 4 });
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa44>(&b, 5)), W1DecodeError::UnsupportedRowBits { row_bits: 5, value_bits: 6 });
-        assert_eq!(err(decode_reconstructed_w1_bits::<MlDsa65>(&[], 33)), W1DecodeError::UnsupportedRowBits { row_bits: 33, value_bits: 4 });
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa65>(
+                &b[..b.len() - 1],
+                11
+            )),
+            W1DecodeError::LengthMismatch {
+                got: b.len() - 1,
+                expected: b.len()
+            }
+        );
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa65>(&b, 3)),
+            W1DecodeError::UnsupportedRowBits {
+                row_bits: 3,
+                value_bits: 4
+            }
+        );
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa44>(&b, 5)),
+            W1DecodeError::UnsupportedRowBits {
+                row_bits: 5,
+                value_bits: 6
+            }
+        );
+        assert_eq!(
+            err(decode_reconstructed_w1_bits::<MlDsa65>(&[], 33)),
+            W1DecodeError::UnsupportedRowBits {
+                row_bits: 33,
+                value_bits: 4
+            }
+        );
         // ML-DSA-65 input given to the ML-DSA-87 decoder (different K) is a length error.
         assert!(matches!(
             decode_reconstructed_w1_bits::<MlDsa87>(&b, 11),
@@ -201,13 +272,22 @@ mod tests {
     /// nonzero to 1 would collapse X = 0 and X = 1 (Delta = 2 gives 2 and 3, both "1").
     #[test]
     fn translation_by_two_collapse_control() {
-        let loose = |w: u8| -> u8 { if w == 0 { 0 } else { 1 } };
-        assert_eq!(loose(0 ^ 2), loose(1 ^ 2));
+        let loose = |w: u8| -> u8 {
+            if w == 0 {
+                0
+            } else {
+                1
+            }
+        };
+        assert_eq!(loose(2), loose(1 ^ 2));
         let coords = MlDsa65::K * N;
         for x in 0u8..=1 {
             let mut b = encode::<MlDsa65>(&vec![0u32; coords], 11);
             b[0] = x ^ 2;
-            assert!(matches!(decode_reconstructed_w1_bits::<MlDsa65>(&b, 11), Err(W1DecodeError::NonBit { index: 0, .. })));
+            assert!(matches!(
+                decode_reconstructed_w1_bits::<MlDsa65>(&b, 11),
+                Err(W1DecodeError::NonBit { index: 0, .. })
+            ));
             let mut c = encode::<MlDsa65>(&vec![0u32; coords], 11);
             c[0] = x ^ 1;
             let d = decode_reconstructed_w1_bits::<MlDsa65>(&c, 11).unwrap();
@@ -218,6 +298,7 @@ mod tests {
     /// ML-DSA-44: a fixed bit translation is NOT a bijection onto canonical values; whether it
     /// rejects depends on the nominal X (here Delta = bit 2: X = 40 -> 44 rejected, X = 0 -> 4 accepted).
     #[test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     fn ml44_abort_depends_on_nominal_value() {
         let coords = MlDsa44::K * N;
         let run = |x: u32| {
@@ -228,6 +309,13 @@ mod tests {
             decode_reconstructed_w1_bits::<MlDsa44>(&b, 6)
         };
         assert!(run(0).is_ok());
-        assert_eq!(err(run(40)), W1DecodeError::OutOfRange { coord: 0, value: 44, w1_max: 44 });
+        assert_eq!(
+            err(run(40)),
+            W1DecodeError::OutOfRange {
+                coord: 0,
+                value: 44,
+                w1_max: 44
+            }
+        );
     }
 }

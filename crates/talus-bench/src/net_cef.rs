@@ -3,7 +3,7 @@
 //! atoms. This is the capstone: it wires the networked authenticated AND, `bit_gt`,
 //! adder/`sum_tree`, subtractor, `mul_const`, `floor_div_small`, `mod_const_small`,
 //! and `less_than_shared` in the EXACT sequence of the single-process
-//! `talus_mpc::cef::cef_combine_coord`, so the reconstructed `[w_{1,j}]` and `[x_j]`
+//! `talus_mpc::legacy_cef::cef::cef_combine_coord`, so the reconstructed `[w_{1,j}]` and `[x_j]`
 //! are byte-identical to the reference — now computed by parties exchanging only
 //! the gate openings over real mTLS.
 //!
@@ -13,7 +13,7 @@
 //! coordinates — pure repetition, its cost characterized by the cost harness.
 //!
 //! ported the two ADOPTED monolithic repairs so the networked combine is again
-//! gate-for-gate `talus_mpc::cef::cef_combine_coord`: the public-parameter guards, the
+//! gate-for-gate `talus_mpc::legacy_cef::cef::cef_combine_coord`: the public-parameter guards, the
 //! SIGNED-boundary correction (`B−k` and `S_r−k` can be negative on legal inputs; computed as
 //! `B+α−k`, `S_r+α−k` with the −1 stripe absorbed by the public offset `m−1`), and the shared-quotient
 //! shared-quotient reuse (`v mod α = v − ⌊v/α⌋·α` with the quotients already computed).
@@ -39,7 +39,12 @@ fn wbits(v: u64) -> usize {
 /// constant sharing, reconstructs to `v`). Local — no rounds, no triples.
 fn share_public_int(party: &Party, v: u64, width: usize) -> ShareInt {
     let me = party.my_id() as u8;
-    (0..width).map(|i| BitShare { x: me, value: ((v >> i) & 1) as u8 }).collect()
+    (0..width)
+        .map(|i| BitShare {
+            x: me,
+            value: ((v >> i) & 1) as u8,
+        })
+        .collect()
 }
 
 /// One coordinate's networked CEF combine. `rho_bits[h]` / `w1h_bits[h]` are THIS
@@ -89,7 +94,7 @@ pub async fn cef_combine_coord(
     // κ^ρ = ⌊S_ρ/α⌋ ∈ [0,|C|).
     let kappa_rho = floor_div_small(party, tape, &s_rho, alpha, cc + 1, triples, threshold).await?;
 
-    // SIGNED boundary (as in the single-process `talus_mpc::cef`): B−k and S_r−k can
+    // SIGNED boundary (as in the single-process `talus_mpc::legacy_cef::cef`): B−k and S_r−k can
     // be NEGATIVE on legal inputs (aggregate below k = ⌊W/q⌋ < |C|). Since 0 ≤ k < |C| < α, one
     // public stripe α makes both non-negative WITHOUT opening any secret:
     //   ⌊(B−k)/α⌋ = ⌊(B+α−k)/α⌋ − 1 ,  (B−k) mod α = (B+α−k) mod α ,  (S_r−k) mod α = (S_r+α−k) mod α,
@@ -97,7 +102,16 @@ pub async fn cef_combine_coord(
     let alpha_pub = share_public_int(party, alpha, b_width);
     let b_plus = add_bits(party, tape, &b_shared, &alpha_pub, triples, threshold).await?;
     let b_minus_k = sub_bits(party, tape, &b_plus, &k, triples, threshold).await?;
-    let floor_bmk = floor_div_small(party, tape, &b_minus_k, alpha, 2 * cc + 3, triples, threshold).await?;
+    let floor_bmk = floor_div_small(
+        party,
+        tape,
+        &b_minus_k,
+        alpha,
+        2 * cc + 3,
+        triples,
+        threshold,
+    )
+    .await?;
     // Shared quotient: v mod α = v − ⌊v/α⌋·α, reusing the quotient sharings
     // already computed (`floor_bmk`, `kappa_rho`) instead of recomputing `floor_div_small`.
     let fa = mul_const(party, tape, &floor_bmk, alpha, triples, threshold).await?;
@@ -113,7 +127,15 @@ pub async fn cef_combine_coord(
     let s_r_star = sub_bits(party, tape, &s_r_plus, &k, triples, threshold).await?;
     let x = mod_const_small(party, tape, &s_r_star, alpha, cc + 2, triples, threshold).await?;
     let x_len = x.len();
-    let delta = bit_gt(party, tape.round(), &x, gamma2, &triples[tape.triple()..], threshold).await?;
+    let delta = bit_gt(
+        party,
+        tape.round(),
+        &x,
+        gamma2,
+        &triples[tape.triple()..],
+        threshold,
+    )
+    .await?;
     tape.advance(6 * x_len as u64, 3 * x_len);
 
     // w1 = ( S_H + ⌊(B+α−k)/α⌋ + δ + (m−1) − κ^ρ − b ) mod m; the public offset (m−1) is added
@@ -155,7 +177,9 @@ mod tests {
         let m_width = wbits(m);
 
         // Deterministic per-h products ŵ_h chosen to force a mod-q wrap (k>0).
-        let what: Vec<u64> = (0..committee).map(|h| (q / 2) + (h as u64) * 700_003).collect();
+        let what: Vec<u64> = (0..committee)
+            .map(|h| (q / 2) + (h as u64) * 700_003)
+            .collect();
         let w_sum: u128 = what.iter().map(|&v| v as u128).sum();
         let w1_expected = decompose((w_sum % q as u128) as u32, gamma2 as u32).0 as u64;
 
@@ -165,7 +189,8 @@ mod tests {
         let mut b_public = 0u64;
         for h in 0..committee {
             let wv = what[h];
-            rho[h] = (wv.wrapping_mul(2_654_435_761) ^ (h as u64).wrapping_mul(0x9e37_79b9)) % alpha;
+            rho[h] =
+                (wv.wrapping_mul(2_654_435_761) ^ (h as u64).wrapping_mul(0x9e37_79b9)) % alpha;
             w1h[h] = wv / alpha;
             b_public += (wv % alpha) + rho[h];
         }
@@ -196,7 +221,8 @@ mod tests {
                 let my_tri = triples[idx].clone();
                 let mut tape = Tape::new(0);
                 let (w1, _x) = cef_combine_coord(
-                    &p, &mut tape, &my_rho, &my_w1h, b_public, alpha, q, gamma2, committee, &my_tri, t,
+                    &p, &mut tape, &my_rho, &my_w1h, b_public, alpha, q, gamma2, committee,
+                    &my_tri, t,
                 )
                 .await
                 .expect("cef combine");

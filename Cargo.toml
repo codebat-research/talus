@@ -9,6 +9,9 @@ resolver = "2"
 [workspace.package]
 authors = ["Leo Kao", "Raymond Chang"]
 license = "Apache-2.0"
+# Minimum supported Rust version: `<[T]>::as_chunks` (talus-mpc: protocol/checked_open.rs,
+# protocol/online/messages.rs, protocol/bits.rs) is stable since Rust 1.88; CI job `msrv`.
+rust-version = "1.88"
 repository = "https://github.com/codebat-research/talus"
 keywords = ["ml-dsa", "threshold", "cryptography", "fips-204", "post-quantum"]
 categories = ["cryptography"]
@@ -17,7 +20,6 @@ categories = ["cryptography"]
 rand = "0.8"
 rand_chacha = "0.3"
 sha3 = "0.10"
-thiserror = "1.0"
 zeroize = { version = "1.7", features = ["derive"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 talus-core = { path = "crates/talus-core" }

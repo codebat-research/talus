@@ -4,10 +4,50 @@ version = "0.1.0"
 edition = "2021"
 description = "TALUS MPC protocol: two-online-round threshold ML-DSA with a dealer-free DKG and CEF"
 license.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
+
+[features]
+# Compiles `talus_mpc::testing` (the FaultInjector interface). Off in production builds.
+# The crate's own unit tests get the module through cfg(test); integration tests and the
+# networked harness enable this feature explicitly.
+fault-injection = []
+# TEST-ONLY: compiles `protocol::Ctx::unvalidated`, which runs the networked steps at a
+# committee (n, T) whose security parameters are not derived (only (5, 3) is), with the
+# parameters of (5, 3). For functional tests at other committees; never for signing. Off in
+# production builds (CI checks it).
+unvalidated-params = []
+# LEGACY: compiles `talus_mpc::legacy_cef`, the single-process CEF conversion path (capped at
+# 2|C|(alpha-1) < q: 8 parties at ML-DSA-65/87, 22 at ML-DSA-44). Off by default: no library
+# path uses it. Only the legacy demo binaries of talus-bench (feature `legacy-cef` there) and
+# this module's own tests enable it.
+legacy-cef = ["dep:rayon"]
+# TEST-ONLY: compiles the reproducible randomness of the preprocessing
+# (`preprocessing::Randomness::Seeded`, the `RandomStreams` trait and
+# `MemberSteps::with_streams`) and makes public the protocol steps that take a caller's random
+# generator (`protocol::bank::{generate, fresh_fq_triples}`, `protocol::nonce::{sample_contribution,
+# deal_contribution, range_check}`, `protocol::allocator::refill::{refill_bank, take_fq_triples}`,
+# and the older helpers `nonce_gen::nonce_dkg`, `dabit::dabit`, `f_rand::{edabit, rand_s_eta,
+# rand_s_eta_batch}`, `rho_mask::{rand_stripe_coord, sample_stripe_mask, sample_rho_mask}`,
+# `mpc::{share_scalar, mul, rand_shared}`, `bounded_nonce::{prove_coord_in_box_bound,
+# prove_bounded_nonce, verify_committee_binding}`, `bitltc::bit_gt`, `boolean::band`,
+# `decompose::decompose_and_deal`; crate-private without it). The sharing helpers the frozen
+# harness calls keep their generator argument and stay public (`boolean::bshare`,
+# `cef_and::gen_and_triple`, `dkg::share_coeffs`, `keygen::dealer_free_keygen`). Without the
+# feature a member's private streams, nonces included, come only from the operating system's
+# generator through `preprocessing::MemberSteps`, and no caller of that path can fix or reuse
+# them. The crate's own unit tests get it through cfg(test); its
+# integration tests and examples through the dev-dependency on itself below; talus-bench's
+# test builds through its features of the same name. Off in production builds (CI checks it).
+test-deterministic = []
+
+# Index loops that walk several coefficient arrays in step mirror the FIPS 204 pseudocode;
+# newer clippy flags them as `needless_range_loop` (style only), so the lint is off here.
+[lints.clippy]
+needless_range_loop = "allow"
 
 [dependencies]
 talus-core = { workspace = true }
@@ -17,12 +57,31 @@ sha3 = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 zeroize = { workspace = true }
 anyhow = "1"
-# Data-parallelism for the single-process reference: the offline preprocess runs its
-# per-coordinate ρ-gen and CEF loops across cores. Deterministic — each coordinate
-# seeds its own child RNG from the main stream, so results are core-count-independent.
-rayon = "1.11"
+# Data-parallelism for the legacy single-process reference (feature `legacy-cef` only): the
+# offline preprocess runs its per-coordinate ρ-gen and CEF loops across cores. Deterministic —
+# each coordinate seeds its own child RNG from the main stream, so results are
+# core-count-independent.
+rayon = { version = "1.11", optional = true }
 # Ed25519 identity signatures for the authenticated offline transcript (Blame module).
 # `ring` is already the workspace crypto backend (mTLS transport via rustls), so this
 # reuses it rather than introducing a second signature library. The classical identity
 # layer shares the mTLS PKI trust root; the THRESHOLD signature output stays ML-DSA.
 ring = { version = "0.17", default-features = false }
+
+# The tests of the legacy CEF path run only with the feature that compiles it.
+[[test]]
+name = "legacy_cef_params"
+required-features = ["legacy-cef"]
+
+[[test]]
+name = "legacy_cef_bcc"
+required-features = ["legacy-cef"]
+
+[[test]]
+name = "legacy_cef_session"
+required-features = ["legacy-cef"]
+
+# The integration tests and the examples (the library goldens, the KATs, the quick start's
+# --seed) run with reproducible randomness. Resolver 2 keeps this feature out of normal builds.
+[dev-dependencies]
+talus-mpc = { path = ".", features = ["test-deterministic"] }

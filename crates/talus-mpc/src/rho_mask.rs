@@ -50,48 +50,63 @@ pub struct CoordMask {
     pub boolean: Vec<Vec<BitShare>>,
 }
 
-/// Sample one coordinate `rho ~ U[0, alpha)` as a real edaBit via `F_edaBits` +
-/// `F_BitLTC` rejection: generate `⟨[r]_q,[r]_2⟩` on `[0, 2^l)`, reject `r ≥ alpha`
-/// (only the 1-bit accept flag opens), retry. The accepted edaBit is uniform on
-/// the full stripe `[0, alpha)`.
-pub fn rand_stripe_coord(
-    alpha: u64,
-    threshold: usize,
-    n: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<CoordMask> {
-    let l = ceil_log2(alpha);
-    loop {
-        let (arith, bits) = f_rand::edabit(l, threshold, n, rng)?;
-        // [oor]_2 = [r > alpha-1]_2 ; accept iff r <= alpha-1, i.e. r in [0, alpha).
-        let oor = crate::bitltc::bit_gt(&bits, alpha - 1, threshold, n, rng)?;
-        if boolean::bopen(&oor[..threshold]) == 0 {
-            return Ok(CoordMask { arith, boolean: bits });
+test_pub! {
+    /// Sample one coordinate `rho ~ U[0, alpha)` as a real edaBit via `F_edaBits` +
+    /// `F_BitLTC` rejection: generate `⟨[r]_q,[r]_2⟩` on `[0, 2^l)`, reject `r ≥ alpha`
+    /// (only the 1-bit accept flag opens), retry. The accepted edaBit is uniform on
+    /// the full stripe `[0, alpha)`.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn rand_stripe_coord(
+        alpha: u64,
+        threshold: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<CoordMask> {
+        let l = ceil_log2(alpha);
+        loop {
+            let (arith, bits) = f_rand::edabit(l, threshold, n, rng)?;
+            // [oor]_2 = [r > alpha-1]_2 ; accept iff r <= alpha-1, i.e. r in [0, alpha).
+            let oor = crate::bitltc::bit_gt(&bits, alpha - 1, threshold, n, rng)?;
+            if boolean::bopen(&oor[..threshold]) == 0 {
+                return Ok(CoordMask {
+                    arith,
+                    boolean: bits,
+                });
+            }
         }
     }
 }
 
-/// Sample `count` independent full-stripe mask coordinates.
-pub fn sample_stripe_mask(
-    alpha: u64,
-    count: usize,
-    threshold: usize,
-    n: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<Vec<CoordMask>> {
-    (0..count)
-        .map(|_| rand_stripe_coord(alpha, threshold, n, rng))
-        .collect()
+test_pub! {
+    /// Sample `count` independent full-stripe mask coordinates.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn sample_stripe_mask(
+        alpha: u64,
+        count: usize,
+        threshold: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Vec<CoordMask>> {
+        (0..count)
+            .map(|_| rand_stripe_coord(alpha, threshold, n, rng))
+            .collect()
+    }
 }
 
-/// Convenience: one committee member's full mask `rho_h ∈ [0, α)^{K·N}` for level
-/// `P`, one full-stripe edaBit per coordinate of the low part `r_{0,h}` (a `S2Vec`).
-pub fn sample_rho_mask<P: talus_core::level::MlDsaLevel>(
-    threshold: usize,
-    n: usize,
-    rng: &mut ChaCha20Rng,
-) -> Result<Vec<CoordMask>> {
-    sample_stripe_mask(P::ALPHA, P::K * talus_core::params::N, threshold, n, rng)
+test_pub! {
+    /// Convenience: one committee member's full mask `rho_h ∈ [0, α)^{K·N}` for level
+    /// `P`, one full-stripe edaBit per coordinate of the low part `r_{0,h}` (a `S2Vec`).
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn sample_rho_mask<P: talus_core::level::MlDsaLevel>(
+        threshold: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Vec<CoordMask>> {
+        sample_stripe_mask(P::ALPHA, P::K * talus_core::params::N, threshold, n, rng)
+    }
 }
 
 #[cfg(test)]
@@ -136,8 +151,14 @@ mod tests {
             }
             seen[v as usize] = true;
         }
-        assert!(lo && hi, "mask does not reach the full stripe (sub-stripe leak)");
-        assert!(seen.iter().filter(|&&s| s).count() >= 9, "stripe coverage too sparse");
+        assert!(
+            lo && hi,
+            "mask does not reach the full stripe (sub-stripe leak)"
+        );
+        assert!(
+            seen.iter().filter(|&&s| s).count() >= 9,
+            "stripe coverage too sparse"
+        );
     }
 
     #[test]
@@ -160,7 +181,10 @@ mod tests {
             }
             residue_seen[(sum % alpha) as usize] = true;
         }
-        assert!(residue_seen.iter().all(|&s| s), "full-stripe B is not a one-time pad");
+        assert!(
+            residue_seen.iter().all(|&s| s),
+            "full-stripe B is not a one-time pad"
+        );
 
         // Contrast: a sub-stripe mask rho in [0, floor(alpha/|C|)) = [0, 3) makes
         // Σ_h rho_h ∈ [0, 3*(3-1)] = [0, 6], so with r0=3 the residues (3+Σ) mod 11
@@ -174,7 +198,10 @@ mod tests {
             sub_seen[((r0 + a + b + c) % alpha) as usize] = true;
         }
         let sub_cover = sub_seen.iter().filter(|&&s| s).count();
-        assert!(sub_cover < 11, "sub-stripe unexpectedly covered the whole stripe");
+        assert!(
+            sub_cover < 11,
+            "sub-stripe unexpectedly covered the whole stripe"
+        );
     }
 
     /// Refutation-capable LEAKAGE experiment at REAL ML-DSA-44 params — the exact check

@@ -6,7 +6,10 @@
 
 use crate::params::{N, Q};
 use crate::ring::Poly;
-use sha3::{digest::{ExtendableOutput, Update, XofReader}, Shake256};
+use sha3::{
+    digest::{ExtendableOutput, Update, XofReader},
+    Shake256,
+};
 
 // ===== Decompose / HighBits / LowBits =====
 
@@ -19,7 +22,11 @@ pub fn decompose(r: u32, gamma2: u32) -> (u32, i32) {
     debug_assert!(r < Q, "decompose: input r={} must be < Q={}", r, Q);
     let alpha = 2 * gamma2 as i64;
     let r_mod = (r as i64) % alpha;
-    let r0 = if r_mod > gamma2 as i64 { (r_mod - alpha) as i32 } else { r_mod as i32 };
+    let r0 = if r_mod > gamma2 as i64 {
+        (r_mod - alpha) as i32
+    } else {
+        r_mod as i32
+    };
     let r_sub = r as i64 - r0 as i64;
     if r_sub as u64 == (Q - 1) as u64 {
         (0, r0 - 1)
@@ -28,14 +35,20 @@ pub fn decompose(r: u32, gamma2: u32) -> (u32, i32) {
     }
 }
 
-pub fn high_bits(r: u32, gamma2: u32) -> u32 { decompose(r, gamma2).0 }
+pub fn high_bits(r: u32, gamma2: u32) -> u32 {
+    decompose(r, gamma2).0
+}
 
 // ===== Power2Round =====
 
 pub fn power2round(r: u32, d: u32) -> (u32, u32) {
     let r1 = (r + (1 << (d - 1)) - 1) >> d;
     let r0_signed = r as i64 - (r1 as i64) * (1i64 << d);
-    let r0 = if r0_signed < 0 { (r0_signed + Q as i64) as u32 } else { r0_signed as u32 };
+    let r0 = if r0_signed < 0 {
+        (r0_signed + Q as i64) as u32
+    } else {
+        r0_signed as u32
+    };
     (r1, r0)
 }
 
@@ -49,9 +62,15 @@ pub fn make_hint(neg_ct0: i32, r: i32, gamma2: u32) -> bool {
 
 pub fn use_hint(hint: bool, r: u32, gamma2: u32) -> u32 {
     let (r1, r0) = decompose(r, gamma2);
-    if !hint { return r1; }
+    if !hint {
+        return r1;
+    }
     let m = (Q - 1) / (2 * gamma2);
-    if r0 > 0 { (r1 + 1) % m } else { (r1 + m - 1) % m }
+    if r0 > 0 {
+        (r1 + 1) % m
+    } else {
+        (r1 + m - 1) % m
+    }
 }
 
 // ===== SampleInBall =====
@@ -80,7 +99,9 @@ pub fn sample_challenge_poly(c_tilde: &[u8], tau: usize) -> Poly {
             let mut buf = [0u8; 1];
             reader.read(&mut buf);
             let candidate = buf[0] as usize;
-            if candidate <= i { break candidate; }
+            if candidate <= i {
+                break candidate;
+            }
         };
         poly.coeffs[i] = poly.coeffs[j];
         let sign = (signs_bits >> kk) & 1;
@@ -99,7 +120,8 @@ mod tests {
         let gamma2 = MlDsa65::GAMMA2;
         for &r in &[0u32, 1, 100, 1000, Q / 2, Q - 1] {
             let (r1, r0) = decompose(r, gamma2);
-            let recon = ((r1 as i64 * 2 * gamma2 as i64 + r0 as i64) % Q as i64 + Q as i64) as u64 % Q as u64;
+            let recon = ((r1 as i64 * 2 * gamma2 as i64 + r0 as i64) % Q as i64 + Q as i64) as u64
+                % Q as u64;
             assert_eq!(recon as u32, r, "decompose roundtrip failed for r={}", r);
         }
     }
@@ -123,12 +145,21 @@ mod tests {
         let (r1, r0) = decompose(r, gamma2);
         // Property 1: r ≡ r1·α + r0 (mod q)
         let recon = ((r1 as i64 * alpha + r0 as i64) % Q as i64 + Q as i64) % Q as i64;
-        assert_eq!(recon as u32, r,
-            "decompose reconstruction failed: r={}, r1={}, r0={}, gamma2={}", r, r1, r0, gamma2);
+        assert_eq!(
+            recon as u32, r,
+            "decompose reconstruction failed: r={}, r1={}, r0={}, gamma2={}",
+            r, r1, r0, gamma2
+        );
         // Property 2: r0 ∈ [-γ₂, γ₂]
         // Note: r0 = -γ₂ is valid per FIPS 204 special case (when r - r0 = q-1, r0 -= 1)
-        assert!(r0 >= -(gamma2 as i32) && r0 <= gamma2 as i32,
-            "r0={} out of range [-{}, {}] for r={}", r0, gamma2, gamma2, r);
+        assert!(
+            r0 >= -(gamma2 as i32) && r0 <= gamma2 as i32,
+            "r0={} out of range [-{}, {}] for r={}",
+            r0,
+            gamma2,
+            gamma2,
+            r
+        );
     }
 
     #[test]
@@ -138,12 +169,20 @@ mod tests {
         // Midpoints: r = k * α + γ₂ (where r0 should wrap to -γ₂+1..γ₂)
         for k in 0..16u32 {
             let mid = k * alpha + g2;
-            if mid < Q { verify_decompose(mid, g2); }
-            if mid > 0 && mid - 1 < Q { verify_decompose(mid - 1, g2); }
-            if mid + 1 < Q { verify_decompose(mid + 1, g2); }
+            if mid < Q {
+                verify_decompose(mid, g2);
+            }
+            if mid > 0 && mid - 1 < Q {
+                verify_decompose(mid - 1, g2);
+            }
+            if mid + 1 < Q {
+                verify_decompose(mid + 1, g2);
+            }
             // Exact multiples of alpha
             let exact = k * alpha;
-            if exact < Q { verify_decompose(exact, g2); }
+            if exact < Q {
+                verify_decompose(exact, g2);
+            }
         }
         // Special values
         verify_decompose(0, g2);
@@ -162,11 +201,19 @@ mod tests {
         let alpha = 2 * g2;
         for k in 0..44u32 {
             let mid = k * alpha + g2;
-            if mid < Q { verify_decompose(mid, g2); }
-            if mid > 0 && mid - 1 < Q { verify_decompose(mid - 1, g2); }
-            if mid + 1 < Q { verify_decompose(mid + 1, g2); }
+            if mid < Q {
+                verify_decompose(mid, g2);
+            }
+            if mid > 0 && mid - 1 < Q {
+                verify_decompose(mid - 1, g2);
+            }
+            if mid + 1 < Q {
+                verify_decompose(mid + 1, g2);
+            }
             let exact = k * alpha;
-            if exact < Q { verify_decompose(exact, g2); }
+            if exact < Q {
+                verify_decompose(exact, g2);
+            }
         }
         verify_decompose(0, g2);
         verify_decompose(Q - 1, g2);
@@ -197,25 +244,45 @@ mod tests {
     fn verify_power2round(r: u32, d: u32) {
         let (r1, r0) = power2round(r, d);
         let recon = ((r1 as i64 * (1i64 << d) + r0 as i64) % Q as i64 + Q as i64) % Q as i64;
-        assert_eq!(recon as u32, r,
-            "power2round reconstruction failed: r={}, r1={}, r0={}, d={}", r, r1, r0, d);
+        assert_eq!(
+            recon as u32, r,
+            "power2round reconstruction failed: r={}, r1={}, r0={}, d={}",
+            r, r1, r0, d
+        );
         // r0 must be in (-2^(d-1), 2^(d-1)]
         let half = 1i32 << (d - 1);
-        let r0_signed = if r0 > Q / 2 { r0 as i32 - Q as i32 } else { r0 as i32 };
-        assert!(r0_signed > -half && r0_signed <= half,
-            "r0={} (signed={}) out of range (-{}, {}] for r={}", r0, r0_signed, half, half, r);
+        let r0_signed = if r0 > Q / 2 {
+            r0 as i32 - Q as i32
+        } else {
+            r0 as i32
+        };
+        assert!(
+            r0_signed > -half && r0_signed <= half,
+            "r0={} (signed={}) out of range (-{}, {}] for r={}",
+            r0,
+            r0_signed,
+            half,
+            half,
+            r
+        );
     }
 
     #[test]
     fn test_power2round_boundary_cases() {
         let d = 13u32;
         let step = 1u32 << d; // 8192
-        // Exact multiples of 2^d
+                              // Exact multiples of 2^d
         for k in 0..1024u32 {
             let v = k * step;
-            if v < Q { verify_power2round(v, d); }
-            if v > 0 && v - 1 < Q { verify_power2round(v - 1, d); }
-            if v + 1 < Q { verify_power2round(v + 1, d); }
+            if v < Q {
+                verify_power2round(v, d);
+            }
+            if v > 0 && v - 1 < Q {
+                verify_power2round(v - 1, d);
+            }
+            if v + 1 < Q {
+                verify_power2round(v + 1, d);
+            }
         }
         verify_power2round(0, d);
         verify_power2round(Q - 1, d);
@@ -239,8 +306,11 @@ mod tests {
         let r1_direct = high_bits(r, gamma2);
         let hint = false; // no hint needed when no shift
         let r1_from_hint = use_hint(hint, r, gamma2);
-        assert_eq!(r1_direct, r1_from_hint,
-            "hint roundtrip failed: r={}, r1_direct={}, r1_from_hint={}", r, r1_direct, r1_from_hint);
+        assert_eq!(
+            r1_direct, r1_from_hint,
+            "hint roundtrip failed: r={}, r1_direct={}, r1_from_hint={}",
+            r, r1_direct, r1_from_hint
+        );
     }
 
     #[test]
@@ -251,9 +321,15 @@ mod tests {
             // Test at each rounding boundary
             for k in 0..m {
                 let boundary = k * alpha + g2;
-                if boundary < Q { verify_hint_roundtrip(boundary, g2); }
-                if boundary > 0 && boundary - 1 < Q { verify_hint_roundtrip(boundary - 1, g2); }
-                if boundary + 1 < Q { verify_hint_roundtrip(boundary + 1, g2); }
+                if boundary < Q {
+                    verify_hint_roundtrip(boundary, g2);
+                }
+                if boundary > 0 && boundary - 1 < Q {
+                    verify_hint_roundtrip(boundary - 1, g2);
+                }
+                if boundary + 1 < Q {
+                    verify_hint_roundtrip(boundary + 1, g2);
+                }
             }
             verify_hint_roundtrip(0, g2);
             verify_hint_roundtrip(Q - 1, g2);
@@ -282,8 +358,14 @@ mod tests {
                 } else {
                     // UseHint adjusts by at most 1; verify it's within ±1
                     let diff = (recovered as i64 - r1_target as i64).rem_euclid(m as i64);
-                    assert!(diff <= 1 || diff >= m as i64 - 1,
-                        "UseHint off by more than 1: r={}, shift={}, target={}, got={}", r, shift, r1_target, recovered);
+                    assert!(
+                        diff <= 1 || diff >= m as i64 - 1,
+                        "UseHint off by more than 1: r={}, shift={}, target={}, got={}",
+                        r,
+                        shift,
+                        r1_target,
+                        recovered
+                    );
                 }
             }
         }
@@ -314,8 +396,12 @@ mod tests {
             assert_eq!(nonzero, MlDsa65::TAU, "wrong weight for seed {}", seed_byte);
             // Property 2: all non-zero coefficients are ±1
             for &v in &c.coeffs {
-                assert!(v == 0 || v == 1 || v == Q - 1,
-                    "non-±1 coefficient {} for seed {}", v, seed_byte);
+                assert!(
+                    v == 0 || v == 1 || v == Q - 1,
+                    "non-±1 coefficient {} for seed {}",
+                    v,
+                    seed_byte
+                );
             }
             // NOTE: SampleInBall does NOT guarantee an invertible NTT — challenges with a
             // zero NTT coefficient are valid FIPS 204 challenges and must be accepted (the
@@ -333,7 +419,7 @@ mod tests {
     fn zero_ntt_coeff_challenge_is_accepted_not_rejected() {
         // Replica of the REMOVED guard, kept only to make the RED explicit.
         fn old_guard_would_reject(c: &Poly) -> bool {
-            c.ntt().coeffs.iter().any(|&v| v == 0)
+            c.ntt().coeffs.contains(&0)
         }
 
         // Find a valid challenge whose NTT has a zero coefficient (~2^-13..2^-15 of seeds).
@@ -347,16 +433,23 @@ mod tests {
                 break;
             }
         }
-        let (c_tilde, c) = found.expect("a zero-NTT-coeff challenge exists within the search budget");
+        let (c_tilde, c) =
+            found.expect("a zero-NTT-coeff challenge exists within the search budget");
 
         // RED: the old guard rejected this challenge → the pre-fix verifier returned false
         // for a valid FIPS 204 signature carrying it.
-        assert!(old_guard_would_reject(&c), "RED: the removed guard rejected this valid challenge");
+        assert!(
+            old_guard_would_reject(&c),
+            "RED: the removed guard rejected this valid challenge"
+        );
 
         // GREEN: SampleInBall now returns it deterministically as a proper weight-τ ±1 ball,
         // so the verifier reconstructs `c` and proceeds — matching the stock FIPS 204 verifier.
         let recon = sample_challenge_poly(&c_tilde, MlDsa65::TAU);
-        assert_eq!(recon.coeffs, c.coeffs, "GREEN: reconstruction is deterministic");
+        assert_eq!(
+            recon.coeffs, c.coeffs,
+            "GREEN: reconstruction is deterministic"
+        );
         assert_eq!(
             recon.coeffs.iter().filter(|&&v| v != 0).count(),
             MlDsa65::TAU,

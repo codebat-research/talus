@@ -7,8 +7,8 @@
 //! # Reference: TALUS paper §3 (Shamir Secret Sharing)
 
 use super::{mod_add, mod_inverse, mod_mul, PartyId};
-use crate::error::{TalusError, Result};
-use crate::params::{Q, rand_mod_q};
+use crate::error::{Result, TalusError};
+use crate::params::{rand_mod_q, Q};
 use rand_chacha::ChaCha20Rng;
 
 /// A single Shamir share (party_id, value) over Z_q.
@@ -28,9 +28,15 @@ pub struct ShamirSharing {
 impl ShamirSharing {
     pub fn new(threshold: usize, num_parties: usize, rng: ChaCha20Rng) -> Result<Self> {
         if threshold < 1 || threshold > num_parties {
-            return Err(TalusError::InvalidParameter("threshold must be in [1, num_parties]"));
+            return Err(TalusError::InvalidParameter(
+                "threshold must be in [1, num_parties]",
+            ));
         }
-        Ok(Self { threshold, num_parties, rng })
+        Ok(Self {
+            threshold,
+            num_parties,
+            rng,
+        })
     }
 
     /// Share a secret: f(0) = secret, f(1..=n) = shares.
@@ -40,7 +46,10 @@ impl ShamirSharing {
             coeffs.push(rand_mod_q(&mut self.rng));
         }
         (1..=(self.num_parties as u32))
-            .map(|pid| ShamirShare { party_id: pid, value: eval_poly(&coeffs, pid) })
+            .map(|pid| ShamirShare {
+                party_id: pid,
+                value: eval_poly(&coeffs, pid),
+            })
             .collect()
     }
 }
@@ -66,7 +75,9 @@ pub fn lagrange_coefficient(party_id: PartyId, signing_set: &[PartyId]) -> Resul
     let mut num = 1i64;
     let mut den = 1i64;
     for &j in signing_set {
-        if j == party_id { continue; }
+        if j == party_id {
+            continue;
+        }
         let jj = j as i64;
         num = (num * ((-jj % q + q) % q)) % q;
         den = (den * ((i - jj).rem_euclid(q))) % q;
@@ -90,7 +101,7 @@ pub fn lagrange_coefficient(party_id: PartyId, signing_set: &[PartyId]) -> Resul
 /// over-determined consistency check when more than `threshold` shares are available.
 pub fn reconstruct(shares: &[ShamirShare]) -> Result<u32> {
     let ids: Vec<PartyId> = shares.iter().map(|s| s.party_id).collect();
-    if ids.iter().any(|&id| id == 0) {
+    if ids.contains(&0) {
         return Err(TalusError::InvalidParameter(
             "share party_id must be non-zero (0 is the secret's evaluation point)",
         ));
@@ -145,12 +156,18 @@ mod tests {
 
         // id = 0 (the secret's own point) is refused.
         let with_zero = vec![
-            ShamirShare { party_id: 0, value: shares[0].value },
+            ShamirShare {
+                party_id: 0,
+                value: shares[0].value,
+            },
             shares[1].clone(),
             shares[2].clone(),
         ];
         assert!(
-            matches!(reconstruct(&with_zero), Err(TalusError::InvalidParameter(_))),
+            matches!(
+                reconstruct(&with_zero),
+                Err(TalusError::InvalidParameter(_))
+            ),
             "party_id 0 must be rejected"
         );
 
@@ -167,9 +184,10 @@ mod tests {
     #[test]
     fn test_lagrange_coefficients_sum_one() {
         let s = vec![1u32, 2, 3];
-        let sum: u32 = s.iter()
+        let sum: u32 = s
+            .iter()
             .map(|&pid| lagrange_coefficient(pid, &s).unwrap())
-            .fold(0, |a, b| mod_add(a, b));
+            .fold(0, mod_add);
         assert_eq!(sum, 1);
     }
 

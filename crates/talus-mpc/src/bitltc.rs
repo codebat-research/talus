@@ -42,37 +42,47 @@ fn not_bit(x: &[BitShare]) -> Vec<BitShare> {
 }
 
 /// `[[a]]_2 OR [[b]]_2 = a XOR b XOR (a AND b)` (authenticated AND).
-fn or_bit(a: &[BitShare], b: &[BitShare], threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<Vec<BitShare>> {
-    let ab = auth_and(a, b, threshold, n, rng)?;
-    Ok(boolean::bxor(&boolean::bxor(a, b), &ab))
-}
-
-/// `[[ 1 if x > bound else 0 ]]_2`, where `x` is given as its bit-sharings
-/// (`x_bits[i] = [[bit i of x]]_2`, LSB-first) and `bound` is public.
-///
-/// Honest majority (`n >= 2T-1`), real circuit.
-pub fn bit_gt(
-    x_bits: &[Vec<BitShare>],
-    bound: u64,
+fn or_bit(
+    a: &[BitShare],
+    b: &[BitShare],
     threshold: usize,
     n: usize,
     rng: &mut ChaCha20Rng,
 ) -> Result<Vec<BitShare>> {
-    let mut gt = bconst(0, n);
-    let mut eq = bconst(1, n);
-    for i in (0..x_bits.len()).rev() {
-        let bi = ((bound >> i) & 1) as u8;
-        let xi = &x_bits[i];
-        // "x_i > b_i" at this position: x_i when b_i==0, else 0.
-        let xi_gt = if bi == 0 { xi.clone() } else { bconst(0, n) };
-        // "x_i == b_i": x_i when b_i==1, else NOT x_i.
-        let xi_eq = if bi == 1 { xi.clone() } else { not_bit(xi) };
-        // gt := gt OR (eq AND xi_gt);  eq := eq AND xi_eq.  (authenticated ANDs)
-        let t = auth_and(&eq, &xi_gt, threshold, n, rng)?;
-        gt = or_bit(&gt, &t, threshold, n, rng)?;
-        eq = auth_and(&eq, &xi_eq, threshold, n, rng)?;
+    let ab = auth_and(a, b, threshold, n, rng)?;
+    Ok(boolean::bxor(&boolean::bxor(a, b), &ab))
+}
+
+test_pub! {
+    /// `[[ 1 if x > bound else 0 ]]_2`, where `x` is given as its bit-sharings
+    /// (`x_bits[i] = [[bit i of x]]_2`, LSB-first) and `bound` is public.
+    ///
+    /// Honest majority (`n >= 2T-1`), real circuit.
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn bit_gt(
+        x_bits: &[Vec<BitShare>],
+        bound: u64,
+        threshold: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Result<Vec<BitShare>> {
+        let mut gt = bconst(0, n);
+        let mut eq = bconst(1, n);
+        for i in (0..x_bits.len()).rev() {
+            let bi = ((bound >> i) & 1) as u8;
+            let xi = &x_bits[i];
+            // "x_i > b_i" at this position: x_i when b_i==0, else 0.
+            let xi_gt = if bi == 0 { xi.clone() } else { bconst(0, n) };
+            // "x_i == b_i": x_i when b_i==1, else NOT x_i.
+            let xi_eq = if bi == 1 { xi.clone() } else { not_bit(xi) };
+            // gt := gt OR (eq AND xi_gt);  eq := eq AND xi_eq.  (authenticated ANDs)
+            let t = auth_and(&eq, &xi_gt, threshold, n, rng)?;
+            gt = or_bit(&gt, &t, threshold, n, rng)?;
+            eq = auth_and(&eq, &xi_eq, threshold, n, rng)?;
+        }
+        Ok(gt)
     }
-    Ok(gt)
 }
 
 #[cfg(test)]
@@ -81,7 +91,13 @@ mod tests {
     use rand::SeedableRng;
 
     /// Share the low `l` bits of `x` as `l` boolean sharings (LSB-first).
-    fn share_bits(x: u64, l: usize, t: usize, n: usize, rng: &mut ChaCha20Rng) -> Vec<Vec<BitShare>> {
+    fn share_bits(
+        x: u64,
+        l: usize,
+        t: usize,
+        n: usize,
+        rng: &mut ChaCha20Rng,
+    ) -> Vec<Vec<BitShare>> {
         (0..l)
             .map(|i| boolean::bshare(((x >> i) & 1) as u8, t, n, rng).unwrap())
             .collect()

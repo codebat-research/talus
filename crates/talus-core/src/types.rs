@@ -3,7 +3,10 @@
 use crate::level::{MlDsaLevel, PolyVecOps};
 use crate::mldsa::{sample_challenge_poly, use_hint};
 use crate::params::{N, Q};
-use sha3::{digest::{ExtendableOutput, Update, XofReader}, Shake256};
+use sha3::{
+    digest::{ExtendableOutput, Update, XofReader},
+    Shake256,
+};
 use std::marker::PhantomData;
 
 /// Threshold public key (FIPS 204 compatible), parameterized by ML-DSA level.
@@ -43,7 +46,9 @@ impl<P: MlDsaLevel> ThresholdPublicKey<P> {
     /// Note: t0 is not recoverable from pk alone (set to zero).
     pub fn from_pk_bytes(data: &[u8]) -> Option<Self> {
         let t1_bytes = P::K * N * 10 / 8;
-        if data.len() != 32 + t1_bytes { return None; }
+        if data.len() != 32 + t1_bytes {
+            return None;
+        }
         let mut rho = [0u8; 32];
         rho.copy_from_slice(&data[0..32]);
         let mut t1 = P::s2_zero();
@@ -119,7 +124,12 @@ impl<'de, P: MlDsaLevel> serde::Deserialize<'de> for ThresholdSignature<P> {
 
 impl<P: MlDsaLevel> ThresholdSignature<P> {
     pub fn new(c_tilde: P::CTilde, z: P::S1Vec, h: Vec<(usize, usize)>) -> Self {
-        Self { c_tilde, z, h, _marker: PhantomData }
+        Self {
+            c_tilde,
+            z,
+            h,
+            _marker: PhantomData,
+        }
     }
 
     /// Serialize to FIPS 204 sigEncode format.
@@ -144,7 +154,9 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
                 }
             }
         }
-        if bits_in_buf > 0 { bytes.push(bit_buf as u8); }
+        if bits_in_buf > 0 {
+            bytes.push(bit_buf as u8);
+        }
         // Hint: FIPS 204 hintBitPack
         let mut hint_positions: Vec<Vec<u8>> = vec![Vec::new(); P::K];
         for &(pi, ci) in &self.h {
@@ -155,7 +167,10 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
         for i in 0..P::K {
             hint_positions[i].sort_unstable();
             for &pos in &hint_positions[i] {
-                if offset < P::OMEGA { h_section[offset] = pos; offset += 1; }
+                if offset < P::OMEGA {
+                    h_section[offset] = pos;
+                    offset += 1;
+                }
             }
             h_section[P::OMEGA + i] = offset as u8;
         }
@@ -169,7 +184,9 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
         let z_bytes = P::L * N * z_bits / 8;
         let hint_bytes = P::OMEGA + P::K;
         let expected = P::C_TILDE_BYTES + z_bytes + hint_bytes;
-        if data.len() != expected { return None; }
+        if data.len() != expected {
+            return None;
+        }
         // c̃
         let mut c_tilde = P::c_tilde_new();
         c_tilde.as_mut().copy_from_slice(&data[0..P::C_TILDE_BYTES]);
@@ -205,17 +222,25 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
         let mut index = 0usize;
         for i in 0..P::K {
             let cur = y[P::OMEGA + i] as usize;
-            if cur < index || cur > P::OMEGA { return None; }
+            if cur < index || cur > P::OMEGA {
+                return None;
+            }
             let first = index;
             while index < cur {
-                if index > first && y[index] <= y[index - 1] { return None; }
-                if y[index] as usize >= N { return None; }
+                if index > first && y[index] <= y[index - 1] {
+                    return None;
+                }
+                if y[index] as usize >= N {
+                    return None;
+                }
                 hints.push((i, y[index] as usize));
                 index += 1;
             }
         }
         for item in y.iter().take(P::OMEGA).skip(index) {
-            if *item != 0 { return None; }
+            if *item != 0 {
+                return None;
+            }
         }
         Some(Self::new(c_tilde, z, hints))
     }
@@ -223,7 +248,9 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
     /// Core verify with pre-computed μ (shared by all verify variants).
     pub fn verify_with_mu(&self, pk: &ThresholdPublicKey<P>, mu: &[u8; 64]) -> bool {
         // 1. z-norm check
-        if !self.z.check_norm(P::GAMMA1 - P::BETA) { return false; }
+        if !self.z.check_norm(P::GAMMA1 - P::BETA) {
+            return false;
+        }
 
         // 2. Expand challenge (SampleInBall is infallible; no invertibility guard, so a
         //    valid signature whose challenge has a zero NTT coefficient is accepted).
@@ -245,10 +272,14 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
         }
 
         // 4. UseHint — flat hint map avoids K inner Vec allocations
-        if self.h.len() > P::OMEGA { return false; }
+        if self.h.len() > P::OMEGA {
+            return false;
+        }
         let mut hint_map = vec![false; P::K * N];
         for &(pi, ci) in &self.h {
-            if pi >= P::K || ci >= N { return false; }
+            if pi >= P::K || ci >= N {
+                return false;
+            }
             hint_map[pi * N + ci] = true;
         }
         let mut w1_prime = P::s2_zero();
@@ -256,7 +287,8 @@ impl<P: MlDsaLevel> ThresholdSignature<P> {
             let wp = w_prime.poly(i);
             let w1p = w1_prime.poly_mut(i);
             let hint_row = &hint_map[i * N..(i + 1) * N];
-            for ((&hint, &wp_coeff), w1p_coeff) in hint_row.iter()
+            for ((&hint, &wp_coeff), w1p_coeff) in hint_row
+                .iter()
                 .zip(wp.coeffs.iter())
                 .zip(w1p.coeffs.iter_mut())
             {
@@ -312,7 +344,9 @@ pub fn compute_c_tilde_from_mu<P: MlDsaLevel>(mu: &[u8; 64], w1: &P::S2Vec) -> P
             }
         }
     }
-    if bits_in_buf > 0 { hasher.update(&[bit_buf as u8]); }
+    if bits_in_buf > 0 {
+        hasher.update(&[bit_buf as u8]);
+    }
     let mut c_tilde = P::c_tilde_new();
     hasher.finalize_xof().read(c_tilde.as_mut());
     c_tilde
@@ -353,8 +387,9 @@ mod tests {
         let mut t = P::s2_zero();
         for i in 0..P::K {
             for j in 0..N {
-                t.poly_mut(i).coeffs[j] =
-                    ((as1.poly(i).coeffs[j] as u64 + s2.poly(i).coeffs[j] as u64) % Q as u64) as u32;
+                t.poly_mut(i).coeffs[j] = ((as1.poly(i).coeffs[j] as u64
+                    + s2.poly(i).coeffs[j] as u64)
+                    % Q as u64) as u32;
             }
         }
         let mut t1 = P::s2_zero();
@@ -382,8 +417,13 @@ mod tests {
         assert_eq!(pk.rho, pk2.rho, "rho mismatch");
         for i in 0..MlDsa65::K {
             for j in 0..N {
-                assert_eq!(pk.t1.poly(i).coeffs[j], pk2.t1.poly(i).coeffs[j],
-                    "t1 mismatch at poly={}, coeff={}", i, j);
+                assert_eq!(
+                    pk.t1.poly(i).coeffs[j],
+                    pk2.t1.poly(i).coeffs[j],
+                    "t1 mismatch at poly={}, coeff={}",
+                    i,
+                    j
+                );
             }
         }
     }
@@ -415,20 +455,21 @@ mod tests {
 
     // ── Signature serialization round-trip ──
 
-    fn make_test_sig<P: MlDsaLevel>(rng: &mut ChaCha20Rng, num_hints: usize) -> ThresholdSignature<P> {
+    fn make_test_sig<P: MlDsaLevel>(
+        rng: &mut ChaCha20Rng,
+        num_hints: usize,
+    ) -> ThresholdSignature<P> {
         let mut c_tilde = P::c_tilde_new();
-        for b in c_tilde.as_mut() { *b = rand::Rng::gen(rng); }
+        for b in c_tilde.as_mut() {
+            *b = rand::Rng::gen(rng);
+        }
         let mut z = P::s1_zero();
         for l in 0..P::L {
             for j in 0..N {
                 // z coefficients must be in [-γ₁+β, γ₁-β]
                 let max = P::GAMMA1 - P::BETA;
                 let val: u32 = rand::Rng::gen::<u32>(rng) % (2 * max);
-                z.poly_mut(l).coeffs[j] = if val < max {
-                    val
-                } else {
-                    Q - (val - max)
-                };
+                z.poly_mut(l).coeffs[j] = if val < max { val } else { Q - (val - max) };
             }
         }
         let mut hints = Vec::new();
@@ -450,8 +491,11 @@ mod tests {
             let sig2 = ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes)
                 .unwrap_or_else(|| panic!("decode failed for {} hints", num_hints));
             let bytes2 = sig2.to_bytes();
-            assert_eq!(bytes, bytes2,
-                "sig roundtrip not bit-exact for {} hints", num_hints);
+            assert_eq!(
+                bytes, bytes2,
+                "sig roundtrip not bit-exact for {} hints",
+                num_hints
+            );
         }
     }
 
@@ -477,12 +521,15 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(42);
         let sig = make_test_sig::<MlDsa65>(&mut rng, 0);
         let mut bytes = sig.to_bytes();
-        let hint_start = MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
+        let hint_start =
+            MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
         // Set the last offset counter beyond OMEGA
         let last_offset_idx = hint_start + MlDsa65::OMEGA + MlDsa65::K - 1;
         bytes[last_offset_idx] = (MlDsa65::OMEGA + 1) as u8;
-        assert!(ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
-            "should reject when offset exceeds OMEGA");
+        assert!(
+            ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
+            "should reject when offset exceeds OMEGA"
+        );
     }
 
     #[test]
@@ -491,7 +538,8 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(42);
         let sig = make_test_sig::<MlDsa65>(&mut rng, 0);
         let mut bytes = sig.to_bytes();
-        let hint_start = MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
+        let hint_start =
+            MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
         // Put two hint indices for poly 0: [5, 3] (unsorted)
         bytes[hint_start] = 5;
         bytes[hint_start + 1] = 3;
@@ -500,8 +548,10 @@ mod tests {
         for i in 1..MlDsa65::K {
             bytes[hint_start + MlDsa65::OMEGA + i] = 2; // no more hints
         }
-        assert!(ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
-            "should reject unsorted hint indices");
+        assert!(
+            ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
+            "should reject unsorted hint indices"
+        );
     }
 
     #[test]
@@ -510,14 +560,17 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(42);
         let sig = make_test_sig::<MlDsa65>(&mut rng, 2);
         let mut bytes = sig.to_bytes();
-        let hint_start = MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
+        let hint_start =
+            MlDsa65::C_TILDE_BYTES + MlDsa65::L * N * MlDsa65::Z_ENCODE_BITS as usize / 8;
         // Find actual hint count from encoded offsets
         let last_offset = bytes[hint_start + MlDsa65::OMEGA + MlDsa65::K - 1] as usize;
         // Set a byte between last_offset and OMEGA to non-zero
         if last_offset < MlDsa65::OMEGA {
             bytes[hint_start + last_offset] = 0xFF;
-            assert!(ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
-                "should reject non-zero padding in hint section");
+            assert!(
+                ThresholdSignature::<MlDsa65>::from_sig_bytes(&bytes).is_none(),
+                "should reject non-zero padding in hint section"
+            );
         }
     }
 
@@ -550,9 +603,20 @@ mod tests {
     fn test_pk_sizes_fips204() {
         // FIPS 204 Table 1: public key sizes
         let mut rng = ChaCha20Rng::seed_from_u64(42);
-        assert_eq!(make_test_pk::<MlDsa44>(&mut rng).to_bytes().len(), 1312, "ML-DSA-44 pk size");
-        assert_eq!(make_test_pk::<MlDsa65>(&mut rng).to_bytes().len(), 1952, "ML-DSA-65 pk size");
-        assert_eq!(make_test_pk::<MlDsa87>(&mut rng).to_bytes().len(), 2592, "ML-DSA-87 pk size");
+        assert_eq!(
+            make_test_pk::<MlDsa44>(&mut rng).to_bytes().len(),
+            1312,
+            "ML-DSA-44 pk size"
+        );
+        assert_eq!(
+            make_test_pk::<MlDsa65>(&mut rng).to_bytes().len(),
+            1952,
+            "ML-DSA-65 pk size"
+        );
+        assert_eq!(
+            make_test_pk::<MlDsa87>(&mut rng).to_bytes().len(),
+            2592,
+            "ML-DSA-87 pk size"
+        );
     }
 }
-

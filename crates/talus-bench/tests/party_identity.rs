@@ -42,7 +42,9 @@ async fn coordinator_accepts(claimed_id: u32, signing_party: u32) -> Result<bool
     let server_config = tls::server_config(&dir).context("server config")?;
     let client_config = tls::client_config(&dir).context("client config")?;
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.context("bind")?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .context("bind")?;
     let addr: SocketAddr = listener.local_addr().context("local addr")?;
 
     // Signer (server): recv Hello, sign the challenge with `signing_party`'s key, answer
@@ -57,9 +59,15 @@ async fn coordinator_accepts(claimed_id: u32, signing_party: u32) -> Result<bool
         };
         let kp = party_auth::harness_identity(signing_party);
         let proof = prove_identity(&kp, &challenge);
-        send_msg(&mut tls, &SignerMessage::Ready { party_id: claimed_id, proof })
-            .await
-            .context("send Ready")?;
+        send_msg(
+            &mut tls,
+            &SignerMessage::Ready {
+                party_id: claimed_id,
+                proof,
+            },
+        )
+        .await
+        .context("send Ready")?;
         anyhow::Ok(())
     });
 
@@ -67,10 +75,15 @@ async fn coordinator_accepts(claimed_id: u32, signing_party: u32) -> Result<bool
     let connector = TlsConnector::from(client_config);
     let server_name = ServerName::try_from(tls::SIGNER_SERVER_NAME.to_string()).context("name")?;
     let tcp = TcpStream::connect(addr).await.context("connect")?;
-    let mut tls = connector.connect(server_name, tcp).await.context("client handshake")?;
+    let mut tls = connector
+        .connect(server_name, tcp)
+        .await
+        .context("client handshake")?;
 
     let challenge: [u8; 32] = rand::random();
-    send_msg(&mut tls, &CoordMessage::Hello { challenge }).await.context("send Hello")?;
+    send_msg(&mut tls, &CoordMessage::Hello { challenge })
+        .await
+        .context("send Hello")?;
     let accepted = match recv_msg(&mut tls).await.context("recv Ready")? {
         SignerMessage::Ready { party_id, proof } => {
             let registry = party_auth::harness_registry(NUM_PARTIES);

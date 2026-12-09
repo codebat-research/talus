@@ -28,36 +28,40 @@ pub struct DaBit {
     pub arith: Shares,
 }
 
-/// Generate one daBit (honest-majority, `n >= 2T-1`).
-pub fn dabit(threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<DaBit> {
-    let mut bool_acc: Option<Vec<BitShare>> = None;
-    let mut arith_acc: Option<Shares> = None;
+test_pub! {
+    /// Generate one daBit (honest-majority, `n >= 2T-1`).
+    /// TEST-ONLY outside this crate: it takes the caller's random generator, so it is public only in a
+    /// test build (`test_pub!`, feature `test-deterministic`) and crate-private otherwise.
+    pub fn dabit(threshold: usize, n: usize, rng: &mut ChaCha20Rng) -> Result<DaBit> {
+        let mut bool_acc: Option<Vec<BitShare>> = None;
+        let mut arith_acc: Option<Shares> = None;
 
-    for _ in 0..n {
-        let b_h = (rng.gen::<u8>() & 1) as u32; // this party's random bit
-        let bs = boolean::bshare(b_h as u8, threshold, n, rng)?;
-        let seed = rng.gen::<u64>();
-        let ars = mpc::share_scalar(b_h, threshold, n, ChaCha20Rng::seed_from_u64(seed))?;
+        for _ in 0..n {
+            let b_h = (rng.gen::<u8>() & 1) as u32; // this party's random bit
+            let bs = boolean::bshare(b_h as u8, threshold, n, rng)?;
+            let seed = rng.gen::<u64>();
+            let ars = mpc::share_scalar(b_h, threshold, n, ChaCha20Rng::seed_from_u64(seed))?;
 
-        bool_acc = Some(match bool_acc {
-            None => bs,
-            Some(acc) => boolean::bxor(&acc, &bs), // XOR = add in char 2
-        });
-        arith_acc = Some(match arith_acc {
-            None => ars,
-            Some(acc) => {
-                // acc XOR ars, arithmetically: acc + ars - 2*(acc*ars).
-                let prod = mpc::mul(&acc, &ars, threshold, rng)?;
-                let sum = mpc::add(&acc, &ars);
-                mpc::sub(&sum, &mpc::scalar_mul(&prod, 2))
-            }
-        });
+            bool_acc = Some(match bool_acc {
+                None => bs,
+                Some(acc) => boolean::bxor(&acc, &bs), // XOR = add in char 2
+            });
+            arith_acc = Some(match arith_acc {
+                None => ars,
+                Some(acc) => {
+                    // acc XOR ars, arithmetically: acc + ars - 2*(acc*ars).
+                    let prod = mpc::mul(&acc, &ars, threshold, rng)?;
+                    let sum = mpc::add(&acc, &ars);
+                    mpc::sub(&sum, &mpc::scalar_mul(&prod, 2))
+                }
+            });
+        }
+
+        Ok(DaBit {
+            boolean: bool_acc.expect("n >= 1"),
+            arith: arith_acc.expect("n >= 1"),
+        })
     }
-
-    Ok(DaBit {
-        boolean: bool_acc.expect("n >= 1"),
-        arith: arith_acc.expect("n >= 1"),
-    })
 }
 
 #[cfg(test)]
@@ -72,9 +76,12 @@ mod tests {
         for _ in 0..40 {
             let d = dabit(3, 5, &mut rng).unwrap();
             let b_bool = boolean::bopen(&d.boolean[..3]) as u32;
-            let b_arith = mpc::open(&d.arith[..3].to_vec()).unwrap();
+            let b_arith = mpc::open(&d.arith[..3]).unwrap();
             assert!(b_bool <= 1, "boolean form is not a bit: {b_bool}");
-            assert_eq!(b_bool, b_arith, "daBit forms disagree ({b_bool} != {b_arith})");
+            assert_eq!(
+                b_bool, b_arith,
+                "daBit forms disagree ({b_bool} != {b_arith})"
+            );
             // Consistent sharings: a different subset agrees too.
             let alt_b = [d.boolean[1], d.boolean[3], d.boolean[4]];
             let alt_a = vec![d.arith[1].clone(), d.arith[3].clone(), d.arith[4].clone()];

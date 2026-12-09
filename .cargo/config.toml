@@ -1,7 +1,9 @@
 # Short commands for this workspace. See README.md.
 [alias]
-# One-process demo: dealer-free keygen, preprocessing, two online rounds, verify.
-#   cargo quickstart [--t 3 --n 5 --level 65 --seed U64 --iter K]
+# One-process demo on the protocol path (talus_mpc::local): keygen, then per attempt the
+# preprocessing, the clearance bit, the entry and the two online rounds, one thread per member;
+# verify. ML-DSA-65 with n = 2T - 1, T in 2, 3, 5, 10.
+#   cargo quickstart [--t 3 --seed U64 --iter K]
 quickstart = "run --release -p talus-mpc --example quickstart --"
 # Fast test tier: talus-core and talus-mpc only (no networked harness tests).
 test-fast = "test --release -p talus-core -p talus-mpc"

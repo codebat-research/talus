@@ -60,7 +60,10 @@ pub fn open_b<P: MlDsaLevel>(
     // Per party: aggregate share = sum over h of [r_{0,h}](party) + [rho_h](party).
     let mut per_party: Vec<PartyShare> = parties
         .iter()
-        .map(|&i| PartyShare { party_id: i, polys: vec![[0u32; N]; P::K] })
+        .map(|&i| PartyShare {
+            party_id: i,
+            polys: vec![[0u32; N]; P::K],
+        })
         .collect();
     for (slot, &i) in parties.iter().enumerate() {
         for k in 0..P::K {
@@ -111,13 +114,14 @@ mod tests {
         let mut v = MlDsa65::s2_zero();
         for k in 0..MlDsa65::K {
             for c in 0..N {
-                v.poly_mut(k).coeffs[c] = (rng.next_u32() % Q) as u32;
+                v.poly_mut(k).coeffs[c] = rng.next_u32() % Q;
             }
         }
         v
     }
 
     #[test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     fn b_equals_sum_of_r0_and_rho() {
         let (threshold, n) = (3usize, 5usize);
         let mut rng = ChaCha20Rng::seed_from_u64(1);
@@ -125,7 +129,10 @@ mod tests {
         let r0: Vec<V> = (0..3).map(|_| rand_vec(&mut rng)).collect();
         let rho: Vec<V> = (0..3).map(|_| rand_vec(&mut rng)).collect();
         let r0_sh: Vec<_> = r0.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
-        let rho_sh: Vec<_> = rho.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
+        let rho_sh: Vec<_> = rho
+            .iter()
+            .map(|v| deal(v, threshold, n, &mut rng))
+            .collect();
 
         let b = open_b::<MlDsa65>(&r0_sh, &rho_sh, threshold).unwrap();
 
@@ -154,7 +161,10 @@ mod tests {
         let r0: Vec<V> = (0..2).map(|_| rand_vec(&mut rng)).collect();
         let rho: Vec<V> = (0..2).map(|_| rand_vec(&mut rng)).collect();
         let r0_sh: Vec<_> = r0.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
-        let mut rho_sh: Vec<_> = rho.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
+        let mut rho_sh: Vec<_> = rho
+            .iter()
+            .map(|v| deal(v, threshold, n, &mut rng))
+            .collect();
 
         // Corrupt party 4's share of rho_0 (flip one coefficient).
         let s = rho_sh[0].get_mut(&4).unwrap();
@@ -179,7 +189,10 @@ mod tests {
         let r0: Vec<V> = (0..2).map(|_| rand_vec(&mut rng)).collect();
         let rho: Vec<V> = (0..2).map(|_| rand_vec(&mut rng)).collect();
         let r0_sh: Vec<_> = r0.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
-        let mut rho_sh: Vec<_> = rho.iter().map(|v| deal(v, threshold, n, &mut rng)).collect();
+        let mut rho_sh: Vec<_> = rho
+            .iter()
+            .map(|v| deal(v, threshold, n, &mut rng))
+            .collect();
 
         // A short dealer: rho_0's sharing is missing party 3.
         rho_sh[0].remove(&3);

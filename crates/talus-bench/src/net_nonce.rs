@@ -48,11 +48,17 @@ struct WireVec {
 
 impl WireVec {
     fn from_s1<P: MlDsaLevel>(v: &P::S1Vec) -> Self {
-        WireVec { polys: (0..P::L).map(|l| v.poly(l).coeffs.to_vec()).collect() }
+        WireVec {
+            polys: (0..P::L).map(|l| v.poly(l).coeffs.to_vec()).collect(),
+        }
     }
     fn into_s1<P: MlDsaLevel>(self) -> Result<P::S1Vec> {
         if self.polys.len() != P::L {
-            return Err(anyhow!("share has {} polys, expected {}", self.polys.len(), P::L));
+            return Err(anyhow!(
+                "share has {} polys, expected {}",
+                self.polys.len(),
+                P::L
+            ));
         }
         let mut v = P::s1_zero();
         for (l, row) in self.polys.into_iter().enumerate() {
@@ -148,8 +154,10 @@ pub async fn nonce_dkg<P: MlDsaLevel>(
     // share it dealt to itself → yhat_i. A non-quorum member only dealt.
     let pooled_share = if quorum.contains(&me) {
         let peers = party.peers().to_vec();
-        let inbound: HashMap<PartyId, WireVec> =
-            party.recv_round(round, &peers).await.context("recv nonce shares")?;
+        let inbound: HashMap<PartyId, WireVec> = party
+            .recv_round(round, &peers)
+            .await
+            .context("recv nonce shares")?;
         let mut acc = shares.remove(&me).unwrap_or_else(P::s1_zero);
         for (_, wire) in inbound {
             acc = add_s1::<P>(&acc, &wire.into_s1::<P>()?);
@@ -159,7 +167,10 @@ pub async fn nonce_dkg<P: MlDsaLevel>(
         None
     };
 
-    Ok(NetNonceOutput { contribution, pooled_share })
+    Ok(NetNonceOutput {
+        contribution,
+        pooled_share,
+    })
 }
 
 #[cfg(test)]
@@ -186,7 +197,9 @@ mod tests {
             let quorum = quorum.clone();
             tasks.push(tokio::spawn(async move {
                 let mut rng = ChaCha20Rng::seed_from_u64(3000 + p.my_id() as u64);
-                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut rng).await.expect("nonce dkg");
+                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut rng)
+                    .await
+                    .expect("nonce dkg");
                 // Return the Party too, so no connection tears down mid-protocol.
                 (p, out)
             }));
@@ -209,8 +222,17 @@ mod tests {
                 shares.insert(p.my_id(), ps.clone());
             }
         }
-        assert_eq!(shares.len(), t, "every quorum member must hold a pooled share");
-        let pooled = PooledNonce::<P> { quorum: quorum.clone(), shares, contributions: vec![], contrib_shares: vec![] };
+        assert_eq!(
+            shares.len(),
+            t,
+            "every quorum member must hold a pooled share"
+        );
+        let pooled = PooledNonce::<P> {
+            quorum: quorum.clone(),
+            shares,
+            contributions: vec![],
+            contrib_shares: vec![],
+        };
         let y = reconstruct_nonce::<P>(&pooled);
 
         for l in 0..P::L {

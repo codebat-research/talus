@@ -56,21 +56,26 @@ async fn mtls_handshake_and_roundtrip() -> Result<()> {
     let acceptor = TlsAcceptor::from(server_config);
     let server = tokio::spawn(async move {
         let (tcp, _peer) = listener.accept().await.context("accept")?;
-        let mut tls = acceptor.accept(tcp).await.context("server-side handshake")?;
+        let mut tls = acceptor
+            .accept(tcp)
+            .await
+            .context("server-side handshake")?;
         let ping: Ping = recv_msg(&mut tls).await.context("server recv ping")?;
         let pong = Pong {
             seq: ping.seq,
             ok: ping.note == "hello-talus",
         };
-        send_msg(&mut tls, &pong).await.context("server send pong")?;
+        send_msg(&mut tls, &pong)
+            .await
+            .context("server send pong")?;
         anyhow::Ok(ping)
     });
 
     // Client: connect, TLS-connect (presenting the client cert + verifying the
     // server against the CA under the signer server name), send Ping, recv Pong.
     let connector = TlsConnector::from(client_config);
-    let server_name = ServerName::try_from(tls::SIGNER_SERVER_NAME.to_string())
-        .context("build server name")?;
+    let server_name =
+        ServerName::try_from(tls::SIGNER_SERVER_NAME.to_string()).context("build server name")?;
     let tcp = TcpStream::connect(addr).await.context("client connect")?;
     let mut tls = connector
         .connect(server_name, tcp)
@@ -81,7 +86,9 @@ async fn mtls_handshake_and_roundtrip() -> Result<()> {
         seq: 42,
         note: "hello-talus".to_string(),
     };
-    send_msg(&mut tls, &ping).await.context("client send ping")?;
+    send_msg(&mut tls, &ping)
+        .await
+        .context("client send ping")?;
     let pong: Pong = recv_msg(&mut tls).await.context("client recv pong")?;
 
     let server_ping = server.await.context("join server task")??;

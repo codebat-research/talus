@@ -56,7 +56,11 @@ impl IdentityKeypair {
             .expect("Ed25519 from a 32-byte seed is always valid");
         let mut public = [0u8; ID_PUBKEY_LEN];
         public.copy_from_slice(key_pair.public_key().as_ref());
-        Self { party_id, key_pair, public }
+        Self {
+            party_id,
+            key_pair,
+            public,
+        }
     }
 
     /// This party's id.
@@ -66,7 +70,10 @@ impl IdentityKeypair {
 
     /// The public half to register against `party_id` at setup.
     pub fn public_key(&self) -> IdentityPublicKey {
-        IdentityPublicKey { party_id: self.party_id, public: self.public }
+        IdentityPublicKey {
+            party_id: self.party_id,
+            public: self.public,
+        }
     }
 }
 
@@ -88,7 +95,9 @@ pub struct IdentityRegistry {
 impl IdentityRegistry {
     /// An empty registry.
     pub fn new() -> Self {
-        Self { keys: HashMap::new() }
+        Self {
+            keys: HashMap::new(),
+        }
     }
 
     /// Register `pk` for its `party_id`. Returns `false` (and does not overwrite) if the
@@ -123,7 +132,11 @@ pub struct SignedContribution {
 
 /// The exact bytes a party signs when it commits to a contribution. Domain-separated and
 /// binding the id + sid so a signature cannot be replayed for a different party or session.
-fn contribution_signing_message(sid: &[u8; 32], party_id: PartyId, commitment: &[u8; 32]) -> Vec<u8> {
+fn contribution_signing_message(
+    sid: &[u8; 32],
+    party_id: PartyId,
+    commitment: &[u8; 32],
+) -> Vec<u8> {
     let mut msg = Vec::with_capacity(23 + 32 + 4 + 32);
     msg.extend_from_slice(b"TALUS-offline-contrib\x00");
     msg.extend_from_slice(sid);
@@ -148,10 +161,19 @@ pub fn commit_contribution(bytes: &[u8], opening: &[u8; 32]) -> [u8; 32] {
 
 /// Party `kp` signs its `commitment` for session `sid`, producing a non-repudiable
 /// transcript entry.
-pub fn sign_contribution(kp: &IdentityKeypair, sid: &[u8; 32], commitment: &[u8; 32]) -> SignedContribution {
+pub fn sign_contribution(
+    kp: &IdentityKeypair,
+    sid: &[u8; 32],
+    commitment: &[u8; 32],
+) -> SignedContribution {
     let msg = contribution_signing_message(sid, kp.party_id, commitment);
     let signature = kp.key_pair.sign(&msg).as_ref().to_vec();
-    SignedContribution { party_id: kp.party_id, sid: *sid, commitment: *commitment, signature }
+    SignedContribution {
+        party_id: kp.party_id,
+        sid: *sid,
+        commitment: *commitment,
+        signature,
+    }
 }
 
 /// Whether `sc` is authentic: its signature verifies under the **registered** identity key
@@ -182,7 +204,10 @@ fn party_auth_message(challenge: &[u8; 32], party_id: PartyId) -> Vec<u8> {
 /// Party `kp` proves control of its identity key by signing the coordinator's session
 /// `challenge`. Sent alongside the claimed `party_id` in the connection handshake.
 pub fn prove_identity(kp: &IdentityKeypair, challenge: &[u8; 32]) -> Vec<u8> {
-    kp.key_pair.sign(&party_auth_message(challenge, kp.party_id)).as_ref().to_vec()
+    kp.key_pair
+        .sign(&party_auth_message(challenge, kp.party_id))
+        .as_ref()
+        .to_vec()
 }
 
 /// The coordinator verifies that `proof` authenticates the claimed `party_id` under the
@@ -217,12 +242,20 @@ fn echo_signing_message(digest: &[u8; 32]) -> Vec<u8> {
 /// Party `kp` signs its Round-1 echo `digest`, so the other signers can verify the echo
 /// really came from it (not a coordinator forging cross-signer agreement).
 pub fn sign_echo(kp: &IdentityKeypair, digest: &[u8; 32]) -> Vec<u8> {
-    kp.key_pair.sign(&echo_signing_message(digest)).as_ref().to_vec()
+    kp.key_pair
+        .sign(&echo_signing_message(digest))
+        .as_ref()
+        .to_vec()
 }
 
 /// Verify that `signature` authenticates `digest` as party `party_id`'s echo, under the
 /// registered identity key for that id.
-pub fn verify_echo(reg: &IdentityRegistry, party_id: PartyId, digest: &[u8; 32], signature: &[u8]) -> bool {
+pub fn verify_echo(
+    reg: &IdentityRegistry,
+    party_id: PartyId,
+    digest: &[u8; 32],
+    signature: &[u8],
+) -> bool {
     let public = match reg.public_of(party_id) {
         Some(p) => p,
         None => return false,
@@ -318,9 +351,12 @@ mod tests {
 
     /// A signed transcript entry for a party contributing `coeffs`, committed + signed with
     /// its own identity key (the honest flow).
-    fn signed_entry(kp: &IdentityKeypair, sid: &[u8; 32], coeffs: Vec<i64>, opening: [u8; 32])
-        -> (SignedContribution, RangeContribution)
-    {
+    fn signed_entry(
+        kp: &IdentityKeypair,
+        sid: &[u8; 32],
+        coeffs: Vec<i64>,
+        opening: [u8; 32],
+    ) -> (SignedContribution, RangeContribution) {
         let contrib = RangeContribution { coeffs, opening };
         let sc = sign_contribution(kp, sid, &open(&contrib));
         (sc, contrib)
@@ -390,7 +426,10 @@ mod tests {
 
         // The coordinator fabricates a malformed contribution and forges a transcript entry
         // that CLAIMS to be party 2's (a bogus signature it cannot make valid).
-        let framed = RangeContribution { coeffs: vec![BOUND + 5, 0, 0], opening: [7u8; 32] };
+        let framed = RangeContribution {
+            coeffs: vec![BOUND + 5, 0, 0],
+            opening: [7u8; 32],
+        };
         let forged = SignedContribution {
             party_id: 2,
             sid,
@@ -432,7 +471,10 @@ mod tests {
         // Party 2 signed a well-formed commitment; someone swaps in a malformed reveal that
         // does NOT open to that commitment.
         let (good_sc, _) = &transcript[1];
-        let swapped = RangeContribution { coeffs: vec![BOUND + 1, 0, 0], opening: [42u8; 32] };
+        let swapped = RangeContribution {
+            coeffs: vec![BOUND + 1, 0, 0],
+            opening: [42u8; 32],
+        };
         transcript[1] = (good_sc.clone(), swapped);
 
         assert_eq!(
@@ -450,12 +492,20 @@ mod tests {
         let (reg, kps, sid) = three_party_setup();
 
         // Party 3 crafts a malformed contribution but labels the transcript entry party 2.
-        let contrib = RangeContribution { coeffs: vec![BOUND + 1, 0, 0], opening: [3u8; 32] };
+        let contrib = RangeContribution {
+            coeffs: vec![BOUND + 1, 0, 0],
+            opening: [3u8; 32],
+        };
         let commitment = open(&contrib);
         // Sign with party 3's key but claim id 2.
         let msg = contribution_signing_message(&sid, 2, &commitment);
         let signature = kps[2].key_pair.sign(&msg).as_ref().to_vec();
-        let impersonating = SignedContribution { party_id: 2, sid, commitment, signature };
+        let impersonating = SignedContribution {
+            party_id: 2,
+            sid,
+            commitment,
+            signature,
+        };
 
         assert!(
             !verify_contribution(&reg, &impersonating),
@@ -476,7 +526,10 @@ mod tests {
         let (mut sc, _c) = signed_entry(&kps[1], &sid, vec![1, 2, 3], [0u8; 32]);
         assert!(verify_contribution(&reg, &sc));
         sc.sid = [0xffu8; 32]; // replay under a different session
-        assert!(!verify_contribution(&reg, &sc), "signature must not verify under a new sid");
+        assert!(
+            !verify_contribution(&reg, &sc),
+            "signature must not verify under a new sid"
+        );
     }
 
     /// Identity binding: a party proves control of its registered key over a live
@@ -489,19 +542,35 @@ mod tests {
 
         // Honest: party 2 proves party 2.
         let proof2 = prove_identity(&kps[1], &challenge);
-        assert!(verify_identity(&reg, 2, &challenge, &proof2), "honest proof must verify");
+        assert!(
+            verify_identity(&reg, 2, &challenge, &proof2),
+            "honest proof must verify"
+        );
 
         // Impersonation: party 3 tries to authenticate AS party 2 (signs the party-2 message
         // with its own key). Verification uses party 2's registered key → fails.
-        let forged = kps[2].key_pair.sign(&party_auth_message(&challenge, 2)).as_ref().to_vec();
-        assert!(!verify_identity(&reg, 2, &challenge, &forged), "party 3 cannot authenticate as party 2");
+        let forged = kps[2]
+            .key_pair
+            .sign(&party_auth_message(&challenge, 2))
+            .as_ref()
+            .to_vec();
+        assert!(
+            !verify_identity(&reg, 2, &challenge, &forged),
+            "party 3 cannot authenticate as party 2"
+        );
 
         // Freshness: party 2's valid proof does not verify under a different challenge.
         let other = [0x22u8; 32];
-        assert!(!verify_identity(&reg, 2, &other, &proof2), "proof must not replay to a new challenge");
+        assert!(
+            !verify_identity(&reg, 2, &other, &proof2),
+            "proof must not replay to a new challenge"
+        );
 
         // Unregistered id: no key to check against.
-        assert!(!verify_identity(&reg, 99, &challenge, &proof2), "unregistered id is not authenticated");
+        assert!(
+            !verify_identity(&reg, 99, &challenge, &proof2),
+            "unregistered id is not authenticated"
+        );
     }
 
     /// An echo signature authenticates a specific `(digest, signer)`; a coordinator
@@ -512,11 +581,20 @@ mod tests {
         let (reg, kps, _sid) = three_party_setup();
         let digest = [0x77u8; 32];
         let sig2 = sign_echo(&kps[1], &digest);
-        assert!(verify_echo(&reg, 2, &digest, &sig2), "honest echo signature must verify");
-        assert!(!verify_echo(&reg, 2, &[0x78u8; 32], &sig2), "signature is bound to the digest");
+        assert!(
+            verify_echo(&reg, 2, &digest, &sig2),
+            "honest echo signature must verify"
+        );
+        assert!(
+            !verify_echo(&reg, 2, &[0x78u8; 32], &sig2),
+            "signature is bound to the digest"
+        );
         // Party 3 signs `digest` but it is checked as party 2 → fails (no impersonation).
         let forged = sign_echo(&kps[2], &digest);
-        assert!(!verify_echo(&reg, 2, &digest, &forged), "party 3 cannot echo as party 2");
+        assert!(
+            !verify_echo(&reg, 2, &digest, &forged),
+            "party 3 cannot echo as party 2"
+        );
     }
 
     /// The unauthenticated unsound attribution: trusts the supplied `(party_id, value)` with no

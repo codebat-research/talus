@@ -1,3 +1,10 @@
+// FROZEN FILE: do not modify.
+// This file reproduces the paper's measurements. Everything below this header is
+// byte-identical to the measured version (commit 0df74b8). The SHA-256 of the whole file
+// and of the code below this header are recorded in tests/frozen_hashes.txt and checked by
+// `cargo test -p talus-bench --test frozen_files` (also run in CI). Put new code next to
+// this file, not in it; see docs/REFACTOR_PLAN.md ("Freeze").
+// ---- end of frozen-file header ----
 //! End-to-end networked TALUS harness (ML-DSA-65, |C| = n = 5, T = 3, fixed signing subset
 //! S = {1, 2, 3}). This is the harness behind the paper's measurements: `e2e_v651_tags` was used
 //! for the WAN runs and `e2e_v651_latency` (the same file plus Round-1 timers and a

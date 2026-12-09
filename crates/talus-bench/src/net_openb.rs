@@ -47,7 +47,10 @@ pub async fn deal_and_open_aggregate<P: MlDsaLevel>(
 
     // Aggregate share of B = Σ_h m_h at this party's point (all held shares share
     // this party's id, so they add coefficient-wise).
-    let mut agg = PartyShare { party_id: party.my_id(), polys: vec![[0u32; N]; P::K] };
+    let mut agg = PartyShare {
+        party_id: party.my_id(),
+        polys: vec![[0u32; N]; P::K],
+    };
     for (_dealer, share) in held {
         for k in 0..P::K {
             for c in 0..N {
@@ -81,6 +84,7 @@ mod tests {
     /// Over a real TLS mesh the opened aggregate `B` equals `Σ_h m_h` — the linear
     /// identity of open-B, reconstructed by every party alike.
     #[tokio::test]
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     async fn networked_open_b_reconstructs_sum_of_masked_lows() {
         type P = MlDsa44;
         let (n, t) = (5usize, 3usize);
@@ -105,7 +109,9 @@ mod tests {
                 let mut mrng = ChaCha20Rng::seed_from_u64(7000 + p.my_id() as u64);
                 let m = rand_s2::<P>(&mut mrng);
                 let deal_rng = ChaCha20Rng::seed_from_u64(70_000 + p.my_id() as u64);
-                let b = deal_and_open_aggregate::<P>(&p, 0, &m, t, n, deal_rng).await.expect("open-B");
+                let b = deal_and_open_aggregate::<P>(&p, 0, &m, t, n, deal_rng)
+                    .await
+                    .expect("open-B");
                 (p, b)
             }));
         }

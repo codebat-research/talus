@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "TALUS networked harness, MPC gadgets over an mTLS mesh, and benchmarks"
 license.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 repository.workspace = true
 
@@ -28,12 +29,55 @@ clap = { version = "4", features = ["derive"] }
 # (which pins it with the `std` feature); we reach its types through the
 # `tokio_rustls::rustls` re-export so there is a single, unified rustls version.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
-rustls-pemfile = "2"
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
+
+[features]
+# Lets the send-transcript recorder of `net_mesh` also write raw message payloads
+# (TALUS_TRANSCRIPT_RAW_ROUNDS). Test-only: the payloads include secret shares. Only the
+# harness golden test needs it (`scripts/check_golden.sh` enables it); release builds leave
+# it off. The golden runs use the deterministic test profile, so it enables that too.
+raw-transcript = ["test-deterministic"]
+# TEST-ONLY: lets `networked_party` run `--profile test-deterministic`, the frozen harness's
+# 64-bit TEST seeds for every private stream (nonces included), through talus-mpc's feature of
+# the same name. Without it the binary accepts only `--profile os-model`, and every private
+# stream comes from the operating system's generator. The harness golden (`raw-transcript`)
+# and the negative matrix (`fault-injection`) enable it; release builds leave it off (CI
+# checks it). It also compiles `networked_party`'s test variants and test fixtures
+# (`src/bin/networked_party/test_paths.rs`). Cargo unifies features per package build: any build
+# with this feature, `raw-transcript`, `fault-injection` or `--all-features` gives EVERY binary
+# of the package, `networked_party` included, the test profile and the test paths (and with
+# `--all-features` also `unvalidated-params` and the legacy demo). Such a binary is a test
+# binary; deploy only binaries of a default-feature build.
+test-deterministic = ["talus-mpc/test-deterministic"]
+# Compiles the FaultInjector hooks of talus-mpc and builds the test binary
+# `networked_party_faults` (required-features below), the only binary that accepts the fault
+# switches acting through them (--chunk-cheat, --agg-fault, --conversion-fault). Test-only: the
+# negative matrix and the equivalence tests enable it; release builds leave it off. Cargo
+# unifies features per package build, so a build with this feature links the hooks into every
+# binary of the package; CI checks that the default build has none. The fault cases run under
+# the deterministic test profile, so it enables that too.
+fault-injection = ["talus-mpc/fault-injection", "test-deterministic"]
+# TEST-ONLY: lets `networked_party` run a committee (n, T) whose security parameters are not
+# derived (only (5, 3) is), when it is also given `--unvalidated-params`; the steps then use the
+# parameters of (5, 3). For functional runs at other committees; never for signing. Release
+# builds leave it off (CI checks it).
+unvalidated-params = ["talus-mpc/unvalidated-params"]
+# LEGACY: builds the coordinator/signer demo on the single-process CEF path (`setup`,
+# `distributed_setup`, `distributed_coordinator`, `distributed_signer`, required-features
+# below) and its tests, with `talus_mpc::legacy_cef`. Off by default.
+legacy-cef = ["talus-mpc/legacy-cef"]
 
 [dev-dependencies]
 criterion = { workspace = true }
-paste = "1"
+# SHA-256 for the frozen-file check (tests/frozen_files.rs); already in the tree via talus-mpc.
+ring = { version = "0.17", default-features = false }
+# The equivalence tests also run the library's steps at committees other than (5, 3)
+# (`Ctx::unvalidated`), and call the steps that take a caller's random generator
+# (`protocol::bank::generate`, `protocol::nonce::deal_contribution`, ...), which are public only
+# with talus-mpc's feature `test-deterministic`. Resolver 2 keeps this feature out of normal builds; the binaries
+# built for tests still refuse such a committee unless built with this crate's own feature
+# `unvalidated-params` and given `--unvalidated-params`.
+talus-mpc = { path = "../talus-mpc", features = ["unvalidated-params", "test-deterministic"] }
 
 [[bench]]
 name = "mpc_bench"
@@ -42,15 +86,47 @@ harness = false
 [[bin]]
 name = "setup"
 path = "src/bin/setup.rs"
+required-features = ["legacy-cef"]
+
+[[bin]]
+name = "distributed_setup"
+path = "src/bin/distributed_setup.rs"
+required-features = ["legacy-cef"]
 
 [[bin]]
 name = "distributed_coordinator"
 path = "src/bin/distributed_coordinator.rs"
+required-features = ["legacy-cef"]
 
 [[bin]]
 name = "distributed_signer"
 path = "src/bin/distributed_signer.rs"
+required-features = ["legacy-cef"]
 
 [[bin]]
 name = "gen_certs"
 path = "src/bin/gen_certs.rs"
+
+# `networked_party` with the test fault switches that act through talus-mpc's FaultInjector.
+[[bin]]
+name = "networked_party_faults"
+path = "src/bin/networked_party_faults.rs"
+required-features = ["fault-injection"]
+
+# The tests of the legacy coordinator/signer demo (they start its binaries) run only with the
+# feature that builds them.
+[[test]]
+name = "input_guard"
+required-features = ["legacy-cef"]
+
+[[test]]
+name = "private_identities"
+required-features = ["legacy-cef"]
+
+[[test]]
+name = "startup_guards"
+required-features = ["legacy-cef"]
+
+[[test]]
+name = "distributed_setup"
+required-features = ["legacy-cef"]

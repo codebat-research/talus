@@ -121,7 +121,12 @@ impl ConsumedLedger<MemoryStore> {
     /// rotation (single-process reference / tests). A deployment MUST use
     /// [`ConsumedLedger::with_store`] with a crash-durable store.
     pub fn new(cap: u64) -> Self {
-        Self { seen: HashSet::new(), q_s: 0, cap, store: MemoryStore }
+        Self {
+            seen: HashSet::new(),
+            q_s: 0,
+            cap,
+            store: MemoryStore,
+        }
     }
 }
 
@@ -131,7 +136,12 @@ impl<S: LedgerStore> ConsumedLedger<S> {
     /// protection).
     pub fn with_store(cap: u64, mut store: S) -> Self {
         let (seen, q_s) = store.load();
-        Self { seen, q_s, cap, store }
+        Self {
+            seen,
+            q_s,
+            cap,
+            store,
+        }
     }
 
     /// Attempt to consume `sid` for a request naming `request_quorum`, against the
@@ -253,6 +263,7 @@ mod tests {
 
     /// Recover `s1_i` from `diff = (c0−c1)·s1_i` given `cdiff = c0−c1`, by pointwise
     /// division in the NTT domain (requires `cdiff` invertible). `None` if not.
+    #[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
     fn recover_poly(diff: &Poly, cdiff: &Poly) -> Option<Poly> {
         let dn = diff.ntt();
         let cn = cdiff.ntt();
@@ -318,7 +329,10 @@ mod tests {
                 break;
             }
         }
-        assert!(recovered, "nonce reuse must recover s1_i exactly (the attack works without the ledger)");
+        assert!(
+            recovered,
+            "nonce reuse must recover s1_i exactly (the attack works without the ledger)"
+        );
     }
 
     /// GREEN: the ledger refuses the second use of the same session id, so the
@@ -396,7 +410,10 @@ mod tests {
             ledger.try_consume(&sid, &bound, &[1, 2, 4]),
             Err(LedgerReject::QuorumMismatch),
         );
-        assert!(!ledger.is_consumed(&sid), "a quorum-mismatched request must NOT consume the sid");
+        assert!(
+            !ledger.is_consumed(&sid),
+            "a quorum-mismatched request must NOT consume the sid"
+        );
         assert_eq!(ledger.signatures(), 0);
 
         // The honest request under the bound quorum (any order) then succeeds.
@@ -410,10 +427,19 @@ mod tests {
     fn quorum_matches_predicate() {
         let s: Vec<PartyId> = vec![1, 2, 3];
         assert!(quorum_matches(&s, &[1, 2, 3]), "same quorum accepted");
-        assert!(quorum_matches(&s, &[3, 1, 2]), "same quorum, different order accepted");
-        assert!(!quorum_matches(&s, &[1, 2, 4]), "S' with a different member refused");
+        assert!(
+            quorum_matches(&s, &[3, 1, 2]),
+            "same quorum, different order accepted"
+        );
+        assert!(
+            !quorum_matches(&s, &[1, 2, 4]),
+            "S' with a different member refused"
+        );
         assert!(!quorum_matches(&s, &[1, 2]), "wrong-size quorum refused");
-        assert!(!quorum_matches(&s, &[2, 3, 4]), "disjoint-ish quorum refused");
+        assert!(
+            !quorum_matches(&s, &[2, 3, 4]),
+            "disjoint-ish quorum refused"
+        );
     }
 
     /// Rollback protection: a `LedgerStore` persists every consumed sid + counter, and
@@ -456,7 +482,11 @@ mod tests {
         // Session 2 ("after a restart"): a fresh ledger over the same store refuses the
         // reused nonce, and the counter resumes (not reset to 0).
         let mut restarted = ConsumedLedger::with_store(q_s_cap::<MlDsa44>(), backing.clone());
-        assert_eq!(restarted.signatures(), 1, "counter must resume, not reset (rollback protection)");
+        assert_eq!(
+            restarted.signatures(),
+            1,
+            "counter must resume, not reset (rollback protection)"
+        );
         assert_eq!(
             restarted.try_consume(&sid, &Q3, &Q3),
             Err(LedgerReject::Replay),
@@ -476,14 +506,20 @@ mod tests {
                 (HashSet::new(), 0)
             }
             fn record(&mut self, _sid: &Sid, _q_s: u64) -> std::io::Result<()> {
-                Err(std::io::Error::new(std::io::ErrorKind::Other, "disk full"))
+                Err(std::io::Error::other("disk full"))
             }
         }
 
         let mut ledger = ConsumedLedger::with_store(q_s_cap::<MlDsa44>(), FailingStore);
         let sid = sid_from_commitment(&[0x55u8; 32]);
-        assert_eq!(ledger.try_consume(&sid, &Q3, &Q3), Err(LedgerReject::PersistFailed));
-        assert!(!ledger.is_consumed(&sid), "a persist failure must NOT consume the sid");
+        assert_eq!(
+            ledger.try_consume(&sid, &Q3, &Q3),
+            Err(LedgerReject::PersistFailed)
+        );
+        assert!(
+            !ledger.is_consumed(&sid),
+            "a persist failure must NOT consume the sid"
+        );
         assert_eq!(ledger.signatures(), 0);
     }
 
@@ -506,7 +542,7 @@ mod tests {
     #[test]
     fn cross_quorum_spreads_budget_across_honest_signers() {
         let cap = 2u64; // shrunk cap so the scenario needs no signatures
-        // Corrupt = 1, honest A = 2, honest B = 3; T=2 quorums {1,2} and {1,3}.
+                        // Corrupt = 1, honest A = 2, honest B = 3; T=2 quorums {1,2} and {1,3}.
         let qa: [PartyId; 2] = [1, 2];
         let qb: [PartyId; 2] = [1, 3];
         // One ledger per honest signer, mirroring session.rs's HashMap<PartyId, ConsumedLedger>.
@@ -516,7 +552,10 @@ mod tests {
 
         // Quorum {1,2}: honest A consumes its OWN quota (cap sessions), then refuses.
         for i in 0..cap {
-            assert_eq!(ledger_a.try_consume(&sid_from_commitment(&[i as u8; 32]), &qa, &qa), Ok(()));
+            assert_eq!(
+                ledger_a.try_consume(&sid_from_commitment(&[i as u8; 32]), &qa, &qa),
+                Ok(())
+            );
             total_exposed += 1;
         }
         assert_eq!(
@@ -526,7 +565,10 @@ mod tests {
         );
         // Corrupt SWITCHES to quorum {1,3}: honest B consumes its SEPARATE quota.
         for i in 0..cap {
-            assert_eq!(ledger_b.try_consume(&sid_from_commitment(&[0x80 | i as u8; 32]), &qb, &qb), Ok(()));
+            assert_eq!(
+                ledger_b.try_consume(&sid_from_commitment(&[0x80 | i as u8; 32]), &qb, &qb),
+                Ok(())
+            );
             total_exposed += 1;
         }
         assert_eq!(
@@ -538,8 +580,15 @@ mod tests {
         // (cap from A's quorum + cap from B's quorum) is 2*cap > a single cap.
         assert_eq!(ledger_a.signatures(), cap);
         assert_eq!(ledger_b.signatures(), cap);
-        assert_eq!(total_exposed, 2 * cap, "per-key total = #honest * Q_cap under quorum-switching");
-        assert!(total_exposed > cap, "per-signer caps do NOT bound the per-key total (no shared counter)");
+        assert_eq!(
+            total_exposed,
+            2 * cap,
+            "per-key total = #honest * Q_cap under quorum-switching"
+        );
+        assert!(
+            total_exposed > cap,
+            "per-signer caps do NOT bound the per-key total (no shared counter)"
+        );
     }
 
     /// SCHEME B: bound the PER-KEY total number of
@@ -579,7 +628,7 @@ mod tests {
         for (h, &hid) in honest.iter().enumerate() {
             let q: [PartyId; 3] = [1, 2, hid]; // 2 corrupt + this honest signer
             for i in 0..l {
-                let sid = sid_from_commitment(&[0x10u8 * (h as u8 + 1) | i as u8; 32]);
+                let sid = sid_from_commitment(&[(0x10u8 * (h as u8 + 1)) | i as u8; 32]);
                 assert_eq!(ledgers[h].try_consume(&sid, &q, &q), Ok(()));
                 total_exposed += 1;
             }
@@ -594,7 +643,10 @@ mod tests {
         // Guarantee: per-key total ≤ Q_key with NO shared counter —
         // (T − f)·N_O ≤ (N − f)·L ⇒ N_O ≤ (N − T + 1)·L = 3·2 = 6 = Q_key (tight here).
         assert_eq!(total_exposed, nt1 * l, "per-key total = (N−T+1)·L");
-        assert!(total_exposed <= Q_KEY, "scheme B bounds the per-key total by Q_key");
+        assert!(
+            total_exposed <= Q_KEY,
+            "scheme B bounds the per-key total by Q_key"
+        );
         // Contrast: the SAME adversary against the FULL per-signer cap Q_key would reach
         // #honest·Q_key = 3·6 = 18 (the gap of cross_quorum_spreads_budget_across_honest_signers).
         assert!(

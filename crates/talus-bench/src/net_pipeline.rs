@@ -102,7 +102,16 @@ pub async fn preprocess_coord_networked(
     // 2. Each party bit-deals its OWN r0_h and w1h_h (one call serves all dealers).
     let post_rho = round_base + (n as u64) * RHO_ROUND_STRIDE;
     let r0_held = bit_deal(party, post_rho, r0_local, l_alpha, threshold, n, rng).await?;
-    let w1h_held = bit_deal(party, post_rho + 1000, w1h_local, m_width, threshold, n, rng).await?;
+    let w1h_held = bit_deal(
+        party,
+        post_rho + 1000,
+        w1h_local,
+        m_width,
+        threshold,
+        n,
+        rng,
+    )
+    .await?;
     let r0_bits: Vec<ShareInt> = (1..=n as u32).map(|h| r0_held[&h].clone()).collect();
     let w1h_bits: Vec<ShareInt> = (1..=n as u32).map(|h| w1h_held[&h].clone()).collect();
 
@@ -232,7 +241,9 @@ mod tests {
 
                 // Real distributed nonce → this party's own ŷ_h → ŵ_h = A·ŷ_h.
                 let mut nd_rng = ChaCha20Rng::seed_from_u64(5000 + id as u64);
-                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng).await.expect("nonce dkg");
+                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng)
+                    .await
+                    .expect("nonce dkg");
                 let yhat = out.contribution;
                 let a = P::expand_a(&a_seed);
                 let wj = P::mat_vec_mul(&a, &yhat).poly(0).coeffs[0] as u64;
@@ -246,7 +257,9 @@ mod tests {
                 )
                 .await
                 .expect("networked coord");
-                let w1 = open_int(&p, 9_000_000, &w1_share, t).await.expect("open w1");
+                let w1 = open_int(&p, 9_000_000, &w1_share, t)
+                    .await
+                    .expect("open w1");
                 (id, yhat, w1)
             }));
         }
@@ -308,7 +321,9 @@ mod tests {
                 let tri = &triples[(id - 1) as usize];
 
                 let mut nd_rng = ChaCha20Rng::seed_from_u64(5100 + id as u64);
-                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng).await.expect("nonce dkg");
+                let out = nonce_dkg::<P>(&p, 0, &quorum, t, n, &mut nd_rng)
+                    .await
+                    .expect("nonce dkg");
                 let yhat = out.contribution;
                 let wvec = P::mat_vec_mul(&P::expand_a(&a_seed), &yhat);
 
@@ -322,7 +337,16 @@ mod tests {
 
                 let mut rng = ChaCha20Rng::seed_from_u64(7100 + id as u64);
                 let shares = preprocess_nonce_networked(
-                    &p, &coord_inputs, alpha, q, gamma2, n, t, per_coord, tri, &mut rng,
+                    &p,
+                    &coord_inputs,
+                    alpha,
+                    q,
+                    gamma2,
+                    n,
+                    t,
+                    per_coord,
+                    tri,
+                    &mut rng,
                 )
                 .await
                 .expect("networked nonce");
@@ -348,8 +372,9 @@ mod tests {
             y = add_s1::<P>(&y, yh);
         }
         let wvec = P::mat_vec_mul(&P::expand_a(&a_seed), &y);
-        let expected: Vec<u64> =
-            (0..NC).map(|j| decompose(wvec.poly(0).coeffs[j], gamma2 as u32).0 as u64).collect();
+        let expected: Vec<u64> = (0..NC)
+            .map(|j| decompose(wvec.poly(0).coeffs[j], gamma2 as u32).0 as u64)
+            .collect();
 
         for (id, _, opened) in &results {
             assert_eq!(
@@ -385,10 +410,14 @@ mod tests {
         // Central offline pools: one per coordinate, for BOTH runs (2·NC total).
         let mut trng = ChaCha20Rng::seed_from_u64(0x5EED);
         let seq_pools = Arc::new(
-            (0..NC).map(|_| deal_triples(per_coord, t, n, &mut trng).unwrap()).collect::<Vec<_>>(),
+            (0..NC)
+                .map(|_| deal_triples(per_coord, t, n, &mut trng).unwrap())
+                .collect::<Vec<_>>(),
         );
         let con_pools = Arc::new(
-            (0..NC).map(|_| deal_triples(per_coord, t, n, &mut trng).unwrap()).collect::<Vec<_>>(),
+            (0..NC)
+                .map(|_| deal_triples(per_coord, t, n, &mut trng).unwrap())
+                .collect::<Vec<_>>(),
         );
 
         let certs = std::env::temp_dir().join(format!("talus_meas_{}", std::process::id()));
@@ -405,7 +434,9 @@ mod tests {
                 let idx = (id - 1) as usize;
 
                 let mut nd_rng = ChaCha20Rng::seed_from_u64(5200 + id as u64);
-                let out = nonce_dkg::<P>(&party, 0, &quorum, t, n, &mut nd_rng).await.expect("dkg");
+                let out = nonce_dkg::<P>(&party, 0, &quorum, t, n, &mut nd_rng)
+                    .await
+                    .expect("dkg");
                 let wvec = P::mat_vec_mul(&P::expand_a(&a_seed), &out.contribution);
                 let inputs: Vec<(u64, u64)> = (0..NC)
                     .map(|c| {
@@ -427,7 +458,9 @@ mod tests {
                     )
                     .await
                     .expect("seq coord");
-                    open_int(&party, rb + 9_000_000, &w1, t).await.expect("open");
+                    open_int(&party, rb + 9_000_000, &w1, t)
+                        .await
+                        .expect("open");
                 }
                 let seq_bytes = party.bytes_sent() - b0;
                 let seq_ms = t0.elapsed().as_millis();
@@ -450,7 +483,9 @@ mod tests {
                         )
                         .await
                         .expect("con coord");
-                        open_int(&party, rb + 9_000_000, &w1, t).await.expect("open");
+                        open_int(&party, rb + 9_000_000, &w1, t)
+                            .await
+                            .expect("open");
                     });
                 }
                 while let Some(r) = set.join_next().await {

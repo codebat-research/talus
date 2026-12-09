@@ -51,7 +51,12 @@ pub struct VTape {
 
 impl VTape {
     pub fn new(round_base: u64) -> Self {
-        VTape { round: round_base, triple: 0, calls: 0, rounds_used: 0 }
+        VTape {
+            round: round_base,
+            triple: 0,
+            calls: 0,
+            rounds_used: 0,
+        }
     }
     /// Logical triples used PER LANE (equals the scalar tape's count for one coordinate).
     pub fn triples_used(&self) -> usize {
@@ -66,10 +71,22 @@ impl VTape {
         self.rounds_used
     }
     fn advance(&mut self, rounds: u64, triples: usize, calls: usize) -> Result<()> {
-        self.round = self.round.checked_add(rounds).ok_or_else(|| anyhow!("cef batch: round counter overflow"))?;
-        self.rounds_used = self.rounds_used.checked_add(rounds).ok_or_else(|| anyhow!("cef batch: round counter overflow"))?;
-        self.triple = self.triple.checked_add(triples).ok_or_else(|| anyhow!("cef batch: triple counter overflow"))?;
-        self.calls = self.calls.checked_add(calls).ok_or_else(|| anyhow!("cef batch: call counter overflow"))?;
+        self.round = self
+            .round
+            .checked_add(rounds)
+            .ok_or_else(|| anyhow!("cef batch: round counter overflow"))?;
+        self.rounds_used = self
+            .rounds_used
+            .checked_add(rounds)
+            .ok_or_else(|| anyhow!("cef batch: round counter overflow"))?;
+        self.triple = self
+            .triple
+            .checked_add(triples)
+            .ok_or_else(|| anyhow!("cef batch: triple counter overflow"))?;
+        self.calls = self
+            .calls
+            .checked_add(calls)
+            .ok_or_else(|| anyhow!("cef batch: call counter overflow"))?;
         Ok(())
     }
 }
@@ -85,28 +102,65 @@ struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     fn konst(&self, b: u8) -> VBit {
-        vec![BitShare { x: self.me, value: b }; self.k]
+        vec![
+            BitShare {
+                x: self.me,
+                value: b
+            };
+            self.k
+        ]
     }
     fn lane_triples(&self, idx: usize) -> Result<Vec<TripleShare>> {
         (0..self.k)
-            .map(|j| self.tri[j].get(idx).copied().ok_or_else(|| anyhow!("lane {j}: triple pool exhausted at {idx}")))
+            .map(|j| {
+                self.tri[j]
+                    .get(idx)
+                    .copied()
+                    .ok_or_else(|| anyhow!("lane {j}: triple pool exhausted at {idx}"))
+            })
             .collect()
     }
 }
 
 fn vxor(a: &VBit, b: &VBit) -> Result<VBit> {
-    ensure!(a.len() == b.len(), "cef batch: lane count mismatch in xor ({} vs {})", a.len(), b.len());
-    Ok(a.iter().zip(b).map(|(x, y)| BitShare { x: x.x, value: x.value ^ y.value }).collect())
+    ensure!(
+        a.len() == b.len(),
+        "cef batch: lane count mismatch in xor ({} vs {})",
+        a.len(),
+        b.len()
+    );
+    Ok(a.iter()
+        .zip(b)
+        .map(|(x, y)| BitShare {
+            x: x.x,
+            value: x.value ^ y.value,
+        })
+        .collect())
 }
 
 fn vnot(a: &VBit) -> VBit {
-    a.iter().map(|x| BitShare { x: x.x, value: x.value ^ 1 }).collect()
+    a.iter()
+        .map(|x| BitShare {
+            x: x.x,
+            value: x.value ^ 1,
+        })
+        .collect()
 }
 
 /// Two independent lane-vector ANDs (a∧b with triple index t, c∧d with t+1) in ONE call.
-async fn vand2(cx: &Ctx<'_>, tape: &mut VTape, a: &VBit, b: &VBit, c: &VBit, d: &VBit) -> Result<(VBit, VBit)> {
+async fn vand2(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    a: &VBit,
+    b: &VBit,
+    c: &VBit,
+    d: &VBit,
+) -> Result<(VBit, VBit)> {
     let k = cx.k;
-    ensure!(a.len() == k && b.len() == k && c.len() == k && d.len() == k, "cef batch: lane count mismatch in AND");
+    ensure!(
+        a.len() == k && b.len() == k && c.len() == k && d.len() == k,
+        "cef batch: lane count mismatch in AND"
+    );
     let party = match cx.party {
         None => {
             tape.advance(1, 2, 1)?;
@@ -119,13 +173,25 @@ async fn vand2(cx: &Ctx<'_>, tape: &mut VTape, a: &VBit, b: &VBit, c: &VBit, d: 
     let mut ys = b.clone();
     ys.extend_from_slice(d);
     let mut ts = cx.lane_triples(tape.triple)?;
-    ts.extend(cx.lane_triples(tape.triple.checked_add(1).ok_or_else(|| anyhow!("triple index overflow"))?)?);
+    ts.extend(
+        cx.lane_triples(
+            tape.triple
+                .checked_add(1)
+                .ok_or_else(|| anyhow!("triple index overflow"))?,
+        )?,
+    );
     let z = authenticated_and_batch(party, tape.round, &xs, &ys, &ts, cx.threshold).await?;
     tape.advance(1, 2, 1)?;
     Ok((z[..k].to_vec(), z[k..].to_vec()))
 }
 
-async fn full_adder(cx: &Ctx<'_>, tape: &mut VTape, a: &VBit, b: &VBit, cin: &VBit) -> Result<(VBit, VBit)> {
+async fn full_adder(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    a: &VBit,
+    b: &VBit,
+    cin: &VBit,
+) -> Result<(VBit, VBit)> {
     let axb = vxor(a, b)?;
     let sum = vxor(&axb, cin)?;
     let (ab, cin_axb) = vand2(cx, tape, a, b, cin, &axb).await?;
@@ -138,8 +204,16 @@ async fn add_bits(cx: &Ctx<'_>, tape: &mut VTape, x: &VInt, y: &VInt) -> Result<
     let mut carry = zero.clone();
     let mut out = Vec::with_capacity(len + 1);
     for i in 0..len {
-        let xi = if i < x.len() { x[i].clone() } else { zero.clone() };
-        let yi = if i < y.len() { y[i].clone() } else { zero.clone() };
+        let xi = if i < x.len() {
+            x[i].clone()
+        } else {
+            zero.clone()
+        };
+        let yi = if i < y.len() {
+            y[i].clone()
+        } else {
+            zero.clone()
+        };
         let (s, c) = full_adder(cx, tape, &xi, &yi, &carry).await?;
         out.push(s);
         carry = c;
@@ -170,7 +244,13 @@ async fn sum_tree(cx: &Ctx<'_>, tape: &mut VTape, values: &[VInt]) -> Result<VIn
     Ok(layer.into_iter().next().unwrap())
 }
 
-async fn full_subtractor(cx: &Ctx<'_>, tape: &mut VTape, x: &VBit, y: &VBit, bin: &VBit) -> Result<(VBit, VBit)> {
+async fn full_subtractor(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    x: &VBit,
+    y: &VBit,
+    bin: &VBit,
+) -> Result<(VBit, VBit)> {
     let yb = vxor(y, bin)?;
     let diff = vxor(x, &yb)?;
     let notx = vnot(x);
@@ -184,8 +264,16 @@ async fn sub_borrow(cx: &Ctx<'_>, tape: &mut VTape, x: &VInt, y: &VInt) -> Resul
     let mut borrow = zero.clone();
     let mut diff = Vec::with_capacity(len);
     for i in 0..len {
-        let xi = if i < x.len() { x[i].clone() } else { zero.clone() };
-        let yi = if i < y.len() { y[i].clone() } else { zero.clone() };
+        let xi = if i < x.len() {
+            x[i].clone()
+        } else {
+            zero.clone()
+        };
+        let yi = if i < y.len() {
+            y[i].clone()
+        } else {
+            zero.clone()
+        };
         let (d, b) = full_subtractor(cx, tape, &xi, &yi, &borrow).await?;
         diff.push(d);
         borrow = b;
@@ -203,7 +291,11 @@ async fn less_than_shared(cx: &Ctx<'_>, tape: &mut VTape, x: &VInt, y: &VInt) ->
 
 async fn mul_const(cx: &Ctx<'_>, tape: &mut VTape, q: &VInt, kc: u64) -> Result<VInt> {
     let zero = cx.konst(0);
-    ensure!(q.len() <= 64, "mul_const: multiplicand width {} > 64", q.len());
+    ensure!(
+        q.len() <= 64,
+        "mul_const: multiplicand width {} > 64",
+        q.len()
+    );
     let mut terms: Vec<VInt> = Vec::new();
     for (i, qbit) in q.iter().enumerate() {
         let ki = (kc as u128) << i; // i < 64, so no bits of a u64 constant are lost
@@ -211,7 +303,15 @@ async fn mul_const(cx: &Ctx<'_>, tape: &mut VTape, q: &VInt, kc: u64) -> Result<
             continue;
         }
         let width = 128 - ki.leading_zeros() as usize;
-        let term: VInt = (0..width).map(|j| if (ki >> j) & 1 == 1 { qbit.clone() } else { zero.clone() }).collect();
+        let term: VInt = (0..width)
+            .map(|j| {
+                if (ki >> j) & 1 == 1 {
+                    qbit.clone()
+                } else {
+                    zero.clone()
+                }
+            })
+            .collect();
         terms.push(term);
     }
     if terms.is_empty() {
@@ -226,9 +326,14 @@ async fn vbit_gt(cx: &Ctx<'_>, tape: &mut VTape, v: &VInt, bound: u64) -> Result
     let l = v.len();
     ensure!((1..=64).contains(&l), "bit_gt: width {l} outside 1..=64");
     if l < 64 {
-        ensure!(bound >> l == 0, "bit_gt: public bound {bound} does not fit in {l} bits");
+        ensure!(
+            bound >> l == 0,
+            "bit_gt: public bound {bound} does not fit in {l} bits"
+        );
     }
-    let need = l.checked_mul(3).ok_or_else(|| anyhow!("bit_gt: triple count overflow"))?;
+    let need = l
+        .checked_mul(3)
+        .ok_or_else(|| anyhow!("bit_gt: triple count overflow"))?;
     let party = match cx.party {
         None => {
             tape.advance(need as u64, need, need)?;
@@ -236,12 +341,20 @@ async fn vbit_gt(cx: &Ctx<'_>, tape: &mut VTape, v: &VInt, bound: u64) -> Result
         }
         Some(p) => p,
     };
-    let lanes: Vec<Vec<BitShare>> = (0..cx.k).map(|j| v.iter().map(|b| b[j]).collect()).collect();
-    let end = tape.triple.checked_add(need).ok_or_else(|| anyhow!("bit_gt: triple index overflow"))?;
+    let lanes: Vec<Vec<BitShare>> = (0..cx.k)
+        .map(|j| v.iter().map(|b| b[j]).collect())
+        .collect();
+    let end = tape
+        .triple
+        .checked_add(need)
+        .ok_or_else(|| anyhow!("bit_gt: triple index overflow"))?;
     let slices: Vec<&[TripleShare]> = cx
         .tri
         .iter()
-        .map(|t| t.get(tape.triple..end).ok_or_else(|| anyhow!("bit_gt: triple pool exhausted")))
+        .map(|t| {
+            t.get(tape.triple..end)
+                .ok_or_else(|| anyhow!("bit_gt: triple pool exhausted"))
+        })
         .collect::<Result<_>>()?;
     let bounds = vec![bound; cx.k];
     let out = bit_gt_batch(party, tape.round, &lanes, &bounds, &slices, cx.threshold).await?;
@@ -256,20 +369,34 @@ async fn geq_const(cx: &Ctx<'_>, tape: &mut VTape, v: &VInt, c: u64) -> Result<V
     vbit_gt(cx, tape, v, c - 1).await
 }
 
-async fn floor_div_small(cx: &Ctx<'_>, tape: &mut VTape, v: &VInt, alpha: u64, q_max: u64) -> Result<VInt> {
+async fn floor_div_small(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    v: &VInt,
+    alpha: u64,
+    q_max: u64,
+) -> Result<VInt> {
     if q_max <= 1 {
         return Ok(vec![cx.konst(0)]);
     }
     let mut indicators: Vec<VInt> = Vec::with_capacity((q_max - 1) as usize);
     for j in 1..q_max {
-        let c = j.checked_mul(alpha).ok_or_else(|| anyhow!("floor_div_small: j*alpha overflows"))?;
+        let c = j
+            .checked_mul(alpha)
+            .ok_or_else(|| anyhow!("floor_div_small: j*alpha overflows"))?;
         let ind = geq_const(cx, tape, v, c).await?;
         indicators.push(vec![ind]);
     }
     sum_tree(cx, tape, &indicators).await
 }
 
-async fn mod_const_small(cx: &Ctx<'_>, tape: &mut VTape, v: &VInt, alpha: u64, q_max: u64) -> Result<VInt> {
+async fn mod_const_small(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    v: &VInt,
+    alpha: u64,
+    q_max: u64,
+) -> Result<VInt> {
     let q = floor_div_small(cx, tape, v, alpha, q_max).await?;
     let qa = mul_const(cx, tape, &q, alpha).await?;
     sub_bits(cx, tape, v, &qa).await
@@ -286,7 +413,16 @@ fn wbits(v: u64) -> Result<usize> {
 
 /// Per-lane public integers as constant shares (local; no rounds, no triples).
 fn share_public_lanes(cx: &Ctx<'_>, vals: &[u64], width: usize) -> VInt {
-    (0..width).map(|i| vals.iter().map(|v| BitShare { x: cx.me, value: if i < 64 { ((v >> i) & 1) as u8 } else { 0 } }).collect()).collect()
+    (0..width)
+        .map(|i| {
+            vals.iter()
+                .map(|v| BitShare {
+                    x: cx.me,
+                    value: if i < 64 { ((v >> i) & 1) as u8 } else { 0 },
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// Transpose this party's per-coordinate inputs `[lane][member][bit]` to `[member][bit][lane]`.
@@ -296,8 +432,15 @@ fn to_lanes(per_coord: &[Vec<Vec<BitShare>>]) -> Result<Vec<VInt>> {
     let mut out = Vec::with_capacity(members);
     for h in 0..members {
         let w = per_coord[0][h].len();
-        ensure!(per_coord.iter().all(|c| c[h].len() == w), "cef batch: lanes disagree on the width of dealer {h}");
-        out.push((0..w).map(|i| (0..k).map(|j| per_coord[j][h][i]).collect()).collect());
+        ensure!(
+            per_coord.iter().all(|c| c[h].len() == w),
+            "cef batch: lanes disagree on the width of dealer {h}"
+        );
+        out.push(
+            (0..w)
+                .map(|i| (0..k).map(|j| per_coord[j][h][i]).collect())
+                .collect(),
+        );
     }
     Ok(out)
 }
@@ -374,11 +517,36 @@ pub async fn cef_batch_requirements(
     let (cc, m) = check_params(alpha, q, committee)?;
     let me = 1u8;
     let none: [&[TripleShare]; 1] = [&[]];
-    let cx = Ctx { party: None, tri: &none, threshold: 0, k: 1, me };
-    let rho: Vec<VInt> = rho_widths.iter().map(|&w| vec![vec![BitShare { x: me, value: 0 }]; w]).collect();
-    let w1h: Vec<VInt> = w1h_widths.iter().map(|&w| vec![vec![BitShare { x: me, value: 0 }]; w]).collect();
+    let cx = Ctx {
+        party: None,
+        tri: &none,
+        threshold: 0,
+        k: 1,
+        me,
+    };
+    let rho: Vec<VInt> = rho_widths
+        .iter()
+        .map(|&w| vec![vec![BitShare { x: me, value: 0 }]; w])
+        .collect();
+    let w1h: Vec<VInt> = w1h_widths
+        .iter()
+        .map(|&w| vec![vec![BitShare { x: me, value: 0 }]; w])
+        .collect();
     let mut tape = VTape::new(0);
-    cef_body(&cx, &mut tape, &rho, &w1h, &[0], b_width, alpha, q, gamma2, cc, m).await?;
+    cef_body(
+        &cx,
+        &mut tape,
+        &rho,
+        &w1h,
+        &[0],
+        b_width,
+        alpha,
+        q,
+        gamma2,
+        cc,
+        m,
+    )
+    .await?;
     Ok(tape)
 }
 
@@ -414,51 +582,103 @@ pub async fn cef_combine_coords_batch(
     threshold: usize,
 ) -> Result<(Vec<(Vec<BitShare>, Vec<BitShare>)>, VTape)> {
     let k = b_public.len();
-    ensure!(rho_bits.len() == k && w1h_bits.len() == k && tri.len() == k, "cef batch: {} B values, {} rho lanes, {} w1h lanes, {} triple slices", k, rho_bits.len(), w1h_bits.len(), tri.len());
+    ensure!(
+        rho_bits.len() == k && w1h_bits.len() == k && tri.len() == k,
+        "cef batch: {} B values, {} rho lanes, {} w1h lanes, {} triple slices",
+        k,
+        rho_bits.len(),
+        w1h_bits.len(),
+        tri.len()
+    );
     if k == 0 {
         return Ok((Vec::new(), VTape::new(round_base)));
     }
     let (cc, m) = check_params(alpha, q, committee)?;
-    let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("cef batch: own id is not a GF(2^8) point"))?;
+    let me = u8::try_from(party.my_id())
+        .map_err(|_| anyhow!("cef batch: own id is not a GF(2^8) point"))?;
     ensure!(me != 0, "cef batch: own id 0 is not an evaluation point");
     // Dealer counts, per-dealer widths, raw input points (before any XOR/NOT).
     for j in 0..k {
-        ensure!(rho_bits[j].len() == committee && w1h_bits[j].len() == committee, "cef batch: lane {j} has {} / {} dealer inputs, committee is {committee}", rho_bits[j].len(), w1h_bits[j].len());
+        ensure!(
+            rho_bits[j].len() == committee && w1h_bits[j].len() == committee,
+            "cef batch: lane {j} has {} / {} dealer inputs, committee is {committee}",
+            rho_bits[j].len(),
+            w1h_bits[j].len()
+        );
         for v in rho_bits[j].iter().chain(w1h_bits[j].iter()) {
-            ensure!(v.iter().all(|b| b.x == me), "cef batch: lane {j}: an input bit does not carry this party's point");
+            ensure!(
+                v.iter().all(|b| b.x == me),
+                "cef batch: lane {j}: an input bit does not carry this party's point"
+            );
         }
     }
     let rho = to_lanes(rho_bits)?;
     let w1h = to_lanes(w1h_bits)?;
     // Disjoint original triple slices (unique logical triple use), before any cloning.
-    let size = std::mem::size_of::<TripleShare>();
-    let mut spans: Vec<(usize, usize)> = tri.iter().map(|t| {
-        let s = t.as_ptr() as usize;
-        (s, s + t.len() * size)
-    }).collect();
+    let _size = std::mem::size_of::<TripleShare>();
+    let mut spans: Vec<(usize, usize)> = tri
+        .iter()
+        .map(|t| {
+            let s = t.as_ptr() as usize;
+            (s, s + std::mem::size_of_val(*t))
+        })
+        .collect();
     spans.sort_unstable();
     for w in spans.windows(2) {
-        ensure!(w[0].1 <= w[1].0, "cef batch: triple slices of two lanes overlap");
+        ensure!(
+            w[0].1 <= w[1].0,
+            "cef batch: triple slices of two lanes overlap"
+        );
     }
     // Common public B width.
-    let two_cc_alpha = 2u64.checked_mul(cc).and_then(|v| v.checked_mul(alpha)).ok_or_else(|| anyhow!("cef batch: 2|C|alpha overflows"))?;
+    let two_cc_alpha = 2u64
+        .checked_mul(cc)
+        .and_then(|v| v.checked_mul(alpha))
+        .ok_or_else(|| anyhow!("cef batch: 2|C|alpha overflows"))?;
     let b_width = wbits(b_public[0].max(two_cc_alpha))? + 1;
     for (j, &b) in b_public.iter().enumerate() {
-        ensure!(wbits(b.max(two_cc_alpha))? + 1 == b_width, "cef batch: lane {j} has a different public B width; use the scalar path");
+        ensure!(
+            wbits(b.max(two_cc_alpha))? + 1 == b_width,
+            "cef batch: lane {j} has a different public B width; use the scalar path"
+        );
     }
     // Required triples and rounds from a dry run of the same circuit code.
     let rho_w: Vec<usize> = rho.iter().map(|v| v.len()).collect();
     let w1h_w: Vec<usize> = w1h.iter().map(|v| v.len()).collect();
     let need = cef_batch_requirements(&rho_w, &w1h_w, b_width, alpha, q, gamma2, committee).await?;
-    round_base.checked_add(need.rounds_used()).ok_or_else(|| anyhow!("cef batch: round range overflows"))?;
+    round_base
+        .checked_add(need.rounds_used())
+        .ok_or_else(|| anyhow!("cef batch: round range overflows"))?;
     for (j, t) in tri.iter().enumerate() {
-        ensure!(t.len() >= need.triples_used(), "cef batch: lane {j} has {} triples, needs {}", t.len(), need.triples_used());
-        ensure!(t[..need.triples_used()].iter().all(|x| x.a.x == me && x.b.x == me && x.c.x == me), "cef batch: lane {j}: a triple does not carry this party's point");
+        ensure!(
+            t.len() >= need.triples_used(),
+            "cef batch: lane {j} has {} triples, needs {}",
+            t.len(),
+            need.triples_used()
+        );
+        ensure!(
+            t[..need.triples_used()]
+                .iter()
+                .all(|x| x.a.x == me && x.b.x == me && x.c.x == me),
+            "cef batch: lane {j}: a triple does not carry this party's point"
+        );
     }
-    let cx = Ctx { party: Some(party), tri, threshold, k, me };
+    let cx = Ctx {
+        party: Some(party),
+        tri,
+        threshold,
+        k,
+        me,
+    };
     let mut tape = VTape::new(round_base);
-    let (w1, x) = cef_body(&cx, &mut tape, &rho, &w1h, b_public, b_width, alpha, q, gamma2, cc, m).await?;
-    ensure!(tape.triples_used() == need.triples_used() && tape.rounds_used() == need.rounds_used(), "cef batch: dry-run shape disagrees with the run");
+    let (w1, x) = cef_body(
+        &cx, &mut tape, &rho, &w1h, b_public, b_width, alpha, q, gamma2, cc, m,
+    )
+    .await?;
+    ensure!(
+        tape.triples_used() == need.triples_used() && tape.rounds_used() == need.rounds_used(),
+        "cef batch: dry-run shape disagrees with the run"
+    );
     let w1l = from_lanes(&w1, k);
     let xl = from_lanes(&x, k);
     Ok((w1l.into_iter().zip(xl).collect(), tape))
@@ -471,12 +691,17 @@ async fn vand_many(cx: &Ctx<'_>, tape: &mut VTape, pairs: &[(VBit, VBit)]) -> Re
     let k = cx.k;
     let n = pairs.len();
     ensure!(n >= 1, "vand_many: no pairs");
-    let party = cx.party.ok_or_else(|| anyhow!("vand_many: no dry run here"))?;
+    let party = cx
+        .party
+        .ok_or_else(|| anyhow!("vand_many: no dry run here"))?;
     let mut xs = Vec::with_capacity(n * k);
     let mut ys = Vec::with_capacity(n * k);
     let mut ts = Vec::with_capacity(n * k);
     for (g, (a, b)) in pairs.iter().enumerate() {
-        ensure!(a.len() == k && b.len() == k, "vand_many: lane count mismatch");
+        ensure!(
+            a.len() == k && b.len() == k,
+            "vand_many: lane count mismatch"
+        );
         xs.extend_from_slice(a);
         ys.extend_from_slice(b);
         ts.extend(cx.lane_triples(tape.triple + g)?);
@@ -491,8 +716,16 @@ async fn vand_tree(cx: &Ctx<'_>, tape: &mut VTape, bits: &[VBit]) -> Result<VBit
     ensure!(!bits.is_empty(), "and_tree: empty input");
     let mut layer = bits.to_vec();
     while layer.len() > 1 {
-        let pairs: Vec<(VBit, VBit)> = layer.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0].clone(), c[1].clone())).collect();
-        let odd = if layer.len() % 2 == 1 { Some(layer[layer.len() - 1].clone()) } else { None };
+        let pairs: Vec<(VBit, VBit)> = layer
+            .chunks(2)
+            .filter(|c| c.len() == 2)
+            .map(|c| (c[0].clone(), c[1].clone()))
+            .collect();
+        let odd = if layer.len() % 2 == 1 {
+            Some(layer[layer.len() - 1].clone())
+        } else {
+            None
+        };
         let mut next = vand_many(cx, tape, &pairs).await?;
         if let Some(o) = odd {
             next.push(o);
@@ -502,10 +735,11 @@ async fn vand_tree(cx: &Ctx<'_>, tape: &mut VTape, bits: &[VBit]) -> Result<VBit
     Ok(layer.into_iter().next().unwrap())
 }
 
-/// Lane-batched per-coordinate `BCC_F` pass bits (mechanical port of `talus_mpc::bcc::coord_pass_f`
+/// Lane-batched per-coordinate `BCC_F` pass bits (mechanical port of `talus_mpc::legacy_cef::bcc::coord_pass_f`
 /// on the networked primitives): `lo = [x < γ2−β]`, `hi = [x > γ2+β]` (two `bit_gt`s, in that order),
 /// `pass_c = lo ⊕ hi`, `fix = [x = γ2+β+1] ∧ [w1 = 0]` (AND tree over the bits), result
 /// `pass_c ⊕ (pass_c ∧ fix)`. Lane j uses `tri[j]` from index 0. Nothing is opened.
+#[allow(clippy::too_many_arguments)] // the step's inputs, one argument each
 pub async fn bcc_f_lanes_batch(
     party: &Party,
     round_base: u64,
@@ -517,16 +751,30 @@ pub async fn bcc_f_lanes_batch(
     threshold: usize,
 ) -> Result<(Vec<BitShare>, VTape)> {
     let k = x.len();
-    ensure!(w1.len() == k && tri.len() == k && k >= 1, "bcc batch: shape mismatch");
+    ensure!(
+        w1.len() == k && tri.len() == k && k >= 1,
+        "bcc batch: shape mismatch"
+    );
     let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("bcc batch: own id"))?;
     let lx = x[0].len();
     let lw = w1[0].len();
-    ensure!(x.iter().all(|v| v.len() == lx) && w1.iter().all(|v| v.len() == lw), "bcc batch: lanes disagree on widths");
+    ensure!(
+        x.iter().all(|v| v.len() == lx) && w1.iter().all(|v| v.len() == lw),
+        "bcc batch: lanes disagree on widths"
+    );
     ensure!(gamma2 > beta, "bcc batch: gamma2 <= beta");
-    let cx = Ctx { party: Some(party), tri, threshold, k, me };
+    let cx = Ctx {
+        party: Some(party),
+        tri,
+        threshold,
+        k,
+        me,
+    };
     let mut tape = VTape::new(round_base);
     let xv: VInt = (0..lx).map(|i| (0..k).map(|j| x[j][i]).collect()).collect();
-    let wv: VInt = (0..lw).map(|i| (0..k).map(|j| w1[j][i]).collect()).collect();
+    let wv: VInt = (0..lw)
+        .map(|i| (0..k).map(|j| w1[j][i]).collect())
+        .collect();
     let lo = vnot(&geq_const(&cx, &mut tape, &xv, gamma2 - beta).await?);
     let hi = geq_const(&cx, &mut tape, &xv, gamma2 + beta + 1).await?;
     let pass_c = vxor(&lo, &hi)?;
@@ -543,7 +791,9 @@ pub async fn bcc_f_lanes_batch(
         bits.push(vnot(b));
     }
     let fix = vand_tree(&cx, &mut tape, &bits).await?;
-    let both = vand_many(&cx, &mut tape, &[(pass_c.clone(), fix)]).await?.remove(0);
+    let both = vand_many(&cx, &mut tape, &[(pass_c.clone(), fix)])
+        .await?
+        .remove(0);
     Ok((vxor(&pass_c, &both)?, tape))
 }
 
@@ -563,7 +813,9 @@ pub async fn bcc_aggregate_batch(
         let npairs = layer.len() / 2;
         let xs: Vec<BitShare> = (0..npairs).map(|g| layer[2 * g]).collect();
         let ys: Vec<BitShare> = (0..npairs).map(|g| layer[2 * g + 1]).collect();
-        let ts = tree_tri.get(ti..ti + npairs).ok_or_else(|| anyhow!("aggregate: tree pool exhausted"))?;
+        let ts = tree_tri
+            .get(ti..ti + npairs)
+            .ok_or_else(|| anyhow!("aggregate: tree pool exhausted"))?;
         let mut next = authenticated_and_batch(party, r, &xs, &ys, ts, threshold).await?;
         if layer.len() % 2 == 1 {
             next.push(layer[layer.len() - 1]);
@@ -585,7 +837,7 @@ pub async fn bcc_aggregate_batch(
 
 /// Matched dry-run counts of one circuit.
 #[derive(Debug, Clone)]
-pub struct V501Counts {
+pub struct CircuitCounts {
     pub triples: usize,
     pub rounds: u64,
     pub calls: usize,
@@ -593,9 +845,12 @@ pub struct V501Counts {
     pub x_width: usize,
 }
 
-fn v501_params(q: u64, alpha: u64, gamma2: u64) -> Result<()> {
+fn check_word_params(q: u64, alpha: u64, gamma2: u64) -> Result<()> {
     ensure!(
-        q == (1u64 << 23) - 8191 && alpha == 512 * 1023 && 2 * gamma2 == alpha && (q - 1) / alpha == 16,
+        q == (1u64 << 23) - 8191
+            && alpha == 512 * 1023
+            && 2 * gamma2 == alpha
+            && (q - 1) / alpha == 16,
         "conversion: only q = 2^23 - 8191 with alpha = 512*1023 (ML-DSA-65/87)"
     );
     Ok(())
@@ -603,8 +858,11 @@ fn v501_params(q: u64, alpha: u64, gamma2: u64) -> Result<()> {
 
 /// `(a - r) mod q` for a, r in [0, q) given as 23-bit words: 23-bit subtraction, then subtract
 /// 8191 when it borrowed (q = 2^23 - 8191; under a borrow the 23-bit difference is >= 8192).
-async fn v501_sub_mod_q(cx: &Ctx<'_>, tape: &mut VTape, a: &VInt, r: &VInt) -> Result<VInt> {
-    ensure!(a.len() == 23 && r.len() == 23, "conversion: operands must be 23-bit words");
+async fn sub_mod_q(cx: &Ctx<'_>, tape: &mut VTape, a: &VInt, r: &VInt) -> Result<VInt> {
+    ensure!(
+        a.len() == 23 && r.len() == 23,
+        "conversion: operands must be 23-bit words"
+    );
     let (d, borrow) = sub_borrow(cx, tape, a, r).await?;
     let corr = mul_const(cx, tape, &vec![borrow], 8191).await?; // 13 copies of the borrow, no AND
     let w = sub_bits(cx, tape, &d, &corr).await?;
@@ -615,7 +873,12 @@ async fn v501_sub_mod_q(cx: &Ctx<'_>, tape: &mut VTape, a: &VInt, r: &VInt) -> R
 /// W = 512 t + s, t = 1024 u + v; floor(W/alpha) = u + e with e = [u + v >= 1023];
 /// t mod 1023 = u + v - 1023 e; x = W mod alpha = 512 (t mod 1023) + s;
 /// HighBits = (u + e + [x > gamma2]) mod 16 (the FIPS r - r0 = q - 1 case is the mod 16).
-async fn v501_decompose(cx: &Ctx<'_>, tape: &mut VTape, w: &VInt, gamma2: u64) -> Result<(VInt, VInt)> {
+async fn decompose_bits(
+    cx: &Ctx<'_>,
+    tape: &mut VTape,
+    w: &VInt,
+    gamma2: u64,
+) -> Result<(VInt, VInt)> {
     ensure!(w.len() == 23, "conversion: W must be a 23-bit word");
     let s = w[..9].to_vec();
     let v = w[9..19].to_vec();
@@ -635,41 +898,92 @@ async fn v501_decompose(cx: &Ctx<'_>, tape: &mut VTape, w: &VInt, gamma2: u64) -
 /// Dry run of the conversion with `masks` linked Boolean mask words (1 = one jointly generated
 /// full-field word; |C| = per-dealer masks subtracted one after another, each reduced mod q).
 /// Canonical masks (< q) are a PREMISE here; their range checks are counted separately.
-pub async fn v501_requirements(masks: usize, q: u64, alpha: u64, gamma2: u64) -> Result<V501Counts> {
-    v501_params(q, alpha, gamma2)?;
+pub async fn conversion_requirements(
+    masks: usize,
+    q: u64,
+    alpha: u64,
+    gamma2: u64,
+) -> Result<CircuitCounts> {
+    check_word_params(q, alpha, gamma2)?;
     ensure!(masks >= 1, "conversion: at least one mask");
     let me = 1u8;
     let none: [&[TripleShare]; 1] = [&[]];
-    let cx = Ctx { party: None, tri: &none, threshold: 0, k: 1, me };
+    let cx = Ctx {
+        party: None,
+        tri: &none,
+        threshold: 0,
+        k: 1,
+        me,
+    };
     let mut tape = VTape::new(0);
     let mut cur = share_public_lanes(&cx, &[0], 23); // public B'
     for _ in 0..masks {
         let r: VInt = vec![vec![BitShare { x: me, value: 0 }]; 23];
-        cur = v501_sub_mod_q(&cx, &mut tape, &cur, &r).await?;
+        cur = sub_mod_q(&cx, &mut tape, &cur, &r).await?;
     }
-    let (w1, x) = v501_decompose(&cx, &mut tape, &cur, gamma2).await?;
-    Ok(V501Counts { triples: tape.triples_used(), rounds: tape.rounds_used(), calls: tape.vector_calls(), w1_width: w1.len(), x_width: x.len() })
+    let (w1, x) = decompose_bits(&cx, &mut tape, &cur, gamma2).await?;
+    Ok(CircuitCounts {
+        triples: tape.triples_used(),
+        rounds: tape.rounds_used(),
+        calls: tape.vector_calls(),
+        w1_width: w1.len(),
+        x_width: x.len(),
+    })
 }
 
 /// Dry run of the existing CEF body (shared-quotient form) (same call as `cef_batch_requirements`), also
 /// returning the widths of its outputs (w1, x), which fix the cost of BCC_F downstream.
-pub async fn v501_v5_cef_counts(committee: usize, alpha: u64, q: u64, gamma2: u64) -> Result<V501Counts> {
+pub async fn cef_counts(
+    committee: usize,
+    alpha: u64,
+    q: u64,
+    gamma2: u64,
+) -> Result<CircuitCounts> {
     let (cc, m) = check_params(alpha, q, committee)?;
     let me = 1u8;
     let none: [&[TripleShare]; 1] = [&[]];
-    let cx = Ctx { party: None, tri: &none, threshold: 0, k: 1, me };
-    let rho: Vec<VInt> = (0..committee).map(|_| vec![vec![BitShare { x: me, value: 0 }]; wbits(alpha - 1).unwrap()]).collect();
-    let w1h: Vec<VInt> = (0..committee).map(|_| vec![vec![BitShare { x: me, value: 0 }]; wbits(m).unwrap()]).collect();
+    let cx = Ctx {
+        party: None,
+        tri: &none,
+        threshold: 0,
+        k: 1,
+        me,
+    };
+    let rho: Vec<VInt> = (0..committee)
+        .map(|_| vec![vec![BitShare { x: me, value: 0 }]; wbits(alpha - 1).unwrap()])
+        .collect();
+    let w1h: Vec<VInt> = (0..committee)
+        .map(|_| vec![vec![BitShare { x: me, value: 0 }]; wbits(m).unwrap()])
+        .collect();
     let b_width = wbits(2 * cc * alpha)? + 1;
     let mut tape = VTape::new(0);
-    let (w1, x) = cef_body(&cx, &mut tape, &rho, &w1h, &[0], b_width, alpha, q, gamma2, cc, m).await?;
-    Ok(V501Counts { triples: tape.triples_used(), rounds: tape.rounds_used(), calls: tape.vector_calls(), w1_width: w1.len(), x_width: x.len() })
+    let (w1, x) = cef_body(
+        &cx,
+        &mut tape,
+        &rho,
+        &w1h,
+        &[0],
+        b_width,
+        alpha,
+        q,
+        gamma2,
+        cc,
+        m,
+    )
+    .await?;
+    Ok(CircuitCounts {
+        triples: tape.triples_used(),
+        rounds: tape.rounds_used(),
+        calls: tape.vector_calls(),
+        w1_width: w1.len(),
+        x_width: x.len(),
+    })
 }
 
 /// Shape of one `bcc_f_lanes_batch` lane (same gadget order, counted without a party):
 /// two bit_gt of width lx (3 lx triples and rounds each), then, if gamma2+beta+1 fits in lx bits,
 /// an AND tree over lx + lw bits (one call per layer) and one final AND.
-pub fn v501_bcc_f_counts(lx: usize, lw: usize, gamma2: u64, beta: u64) -> (usize, u64, usize) {
+pub fn clearance_counts(lx: usize, lw: usize, gamma2: u64, beta: u64) -> (usize, u64, usize) {
     let mut t = 6 * lx;
     let mut r = 6 * lx as u64;
     let mut c = 6 * lx;
@@ -688,15 +1002,15 @@ pub fn v501_bcc_f_counts(lx: usize, lw: usize, gamma2: u64, beta: u64) -> (usize
 }
 
 /// bit_gt range check of one 23-bit mask word against q - 1 (as in rho_mask/F_Rand rejection).
-pub fn v501_range_check_counts(width: usize) -> (usize, u64) {
+pub fn range_check_counts(width: usize) -> (usize, u64) {
     (3 * width, 3 * width as u64)
 }
 /// TEST-ONLY: the full-field conversion on the mesh, lane-batched, from `masks` dealt Boolean
 /// 23-bit words per lane (`r_bits[lane][dealer][bit]`, canonical < q is a PREMISE checked by the
 /// caller's range check) and the public opened B' per lane. Same circuit code as
-/// `v501_requirements` (the dry run fixes the triple count); returns (w1 4 bits, x 19 bits).
+/// `conversion_requirements` (the dry run fixes the triple count); returns (w1 4 bits, x 19 bits).
 #[allow(clippy::too_many_arguments)]
-pub async fn v503_convert_batch(
+pub async fn convert_batch(
     party: &Party,
     round_base: u64,
     r_bits: &[Vec<Vec<BitShare>>],
@@ -707,33 +1021,61 @@ pub async fn v503_convert_batch(
     tri: &[&[TripleShare]],
     threshold: usize,
 ) -> Result<(Vec<(Vec<BitShare>, Vec<BitShare>)>, VTape)> {
-    v501_params(q, alpha, gamma2)?;
+    check_word_params(q, alpha, gamma2)?;
     let k = b_public.len();
-    ensure!(k >= 1 && r_bits.len() == k && tri.len() == k, "convert_batch: shape mismatch");
+    ensure!(
+        k >= 1 && r_bits.len() == k && tri.len() == k,
+        "convert_batch: shape mismatch"
+    );
     let masks = r_bits[0].len();
     ensure!(masks >= 1, "convert_batch: no masks");
     let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("convert_batch: own id"))?;
     for (j, lane) in r_bits.iter().enumerate() {
         ensure!(lane.len() == masks, "convert_batch: lane {j} mask count");
         for w in lane {
-            ensure!(w.len() == 23 && w.iter().all(|b| b.x == me), "convert_batch: lane {j}: mask word width or point");
+            ensure!(
+                w.len() == 23 && w.iter().all(|b| b.x == me),
+                "convert_batch: lane {j}: mask word width or point"
+            );
         }
     }
-    ensure!(b_public.iter().all(|&b| b < q), "convert_batch: public B' must be < q");
-    let need = v501_requirements(masks, q, alpha, gamma2).await?;
+    ensure!(
+        b_public.iter().all(|&b| b < q),
+        "convert_batch: public B' must be < q"
+    );
+    let need = conversion_requirements(masks, q, alpha, gamma2).await?;
     for (j, t) in tri.iter().enumerate() {
-        ensure!(t.len() >= need.triples, "convert_batch: lane {j} has {} triples, needs {}", t.len(), need.triples);
-        ensure!(t[..need.triples].iter().all(|x| x.a.x == me && x.b.x == me && x.c.x == me), "convert_batch: lane {j}: triple point");
+        ensure!(
+            t.len() >= need.triples,
+            "convert_batch: lane {j} has {} triples, needs {}",
+            t.len(),
+            need.triples
+        );
+        ensure!(
+            t[..need.triples]
+                .iter()
+                .all(|x| x.a.x == me && x.b.x == me && x.c.x == me),
+            "convert_batch: lane {j}: triple point"
+        );
     }
     let rl = to_lanes(r_bits)?;
-    let cx = Ctx { party: Some(party), tri, threshold, k, me };
+    let cx = Ctx {
+        party: Some(party),
+        tri,
+        threshold,
+        k,
+        me,
+    };
     let mut tape = VTape::new(round_base);
     let mut cur = share_public_lanes(&cx, b_public, 23);
     for r in &rl {
-        cur = v501_sub_mod_q(&cx, &mut tape, &cur, r).await?;
+        cur = sub_mod_q(&cx, &mut tape, &cur, r).await?;
     }
-    let (w1, x) = v501_decompose(&cx, &mut tape, &cur, gamma2).await?;
-    ensure!(tape.triples_used() == need.triples && tape.rounds_used() == need.rounds, "convert_batch: dry-run shape disagrees with the run");
+    let (w1, x) = decompose_bits(&cx, &mut tape, &cur, gamma2).await?;
+    ensure!(
+        tape.triples_used() == need.triples && tape.rounds_used() == need.rounds,
+        "convert_batch: dry-run shape disagrees with the run"
+    );
     let w1l = from_lanes(&w1, k);
     let xl = from_lanes(&x, k);
     Ok((w1l.into_iter().zip(xl).collect(), tape))
@@ -741,7 +1083,7 @@ pub async fn v503_convert_batch(
 /// TEST-ONLY: lane-batched sigma = (beta - R) mod q on Boolean shares (same 23-bit gadget as the
 /// conversion) and the flag \[sigma > bound\], for the masked nonce input check. 161 triples per lane.
 #[allow(clippy::too_many_arguments)]
-pub async fn v505_sigma_flags(
+pub async fn sigma_flags(
     party: &Party,
     round_base: u64,
     r_bits: &[Vec<BitShare>],
@@ -752,28 +1094,64 @@ pub async fn v505_sigma_flags(
     threshold: usize,
 ) -> Result<(Vec<BitShare>, VTape)> {
     let k = beta_pub.len();
-    ensure!(k >= 1 && r_bits.len() == k && tri.len() == k, "sigma_flags: shape mismatch");
-    ensure!(q == (1u64 << 23) - 8191 && bound < q, "sigma_flags: parameters");
+    ensure!(
+        k >= 1 && r_bits.len() == k && tri.len() == k,
+        "sigma_flags: shape mismatch"
+    );
+    ensure!(
+        q == (1u64 << 23) - 8191 && bound < q,
+        "sigma_flags: parameters"
+    );
     let me = u8::try_from(party.my_id()).map_err(|_| anyhow!("sigma_flags: own id"))?;
     for (j, w) in r_bits.iter().enumerate() {
-        ensure!(w.len() == 23 && w.iter().all(|b| b.x == me), "sigma_flags: lane {j}: mask width or point");
+        ensure!(
+            w.len() == 23 && w.iter().all(|b| b.x == me),
+            "sigma_flags: lane {j}: mask width or point"
+        );
     }
-    ensure!(beta_pub.iter().all(|&b| b < q), "sigma_flags: opened value must be < q");
+    ensure!(
+        beta_pub.iter().all(|&b| b < q),
+        "sigma_flags: opened value must be < q"
+    );
     let need = 92 + 69;
     for (j, t) in tri.iter().enumerate() {
-        ensure!(t.len() >= need && t[..need].iter().all(|x| x.a.x == me && x.b.x == me && x.c.x == me), "sigma_flags: lane {j}: triples");
+        ensure!(
+            t.len() >= need
+                && t[..need]
+                    .iter()
+                    .all(|x| x.a.x == me && x.b.x == me && x.c.x == me),
+            "sigma_flags: lane {j}: triples"
+        );
     }
-    let rl: VInt = (0..23).map(|i| (0..k).map(|j| r_bits[j][i]).collect()).collect();
-    let cx = Ctx { party: Some(party), tri, threshold, k, me };
+    let rl: VInt = (0..23)
+        .map(|i| (0..k).map(|j| r_bits[j][i]).collect())
+        .collect();
+    let cx = Ctx {
+        party: Some(party),
+        tri,
+        threshold,
+        k,
+        me,
+    };
     let mut tape = VTape::new(round_base);
     let bp = share_public_lanes(&cx, beta_pub, 23);
-    let sigma = v501_sub_mod_q(&cx, &mut tape, &bp, &rl).await?;
+    let sigma = sub_mod_q(&cx, &mut tape, &bp, &rl).await?;
     let flag = vbit_gt(&cx, &mut tape, &sigma, bound).await?;
-    ensure!(tape.triples_used() == need, "sigma_flags: triple count {} != {need}", tape.triples_used());
+    ensure!(
+        tape.triples_used() == need,
+        "sigma_flags: triple count {} != {need}",
+        tape.triples_used()
+    );
     Ok((flag, tape))
 }
 // =================== end of the full-field conversion section ===================
 
+/// The name under which the frozen paper harness (`e2e_v651_tags`, `e2e_v651_latency`) imports
+/// [`convert_batch`]; kept so that the frozen files stay byte-identical.
+pub use convert_batch as v503_convert_batch;
+/// The name under which the frozen paper harness imports [`sigma_flags`]; kept so that the
+/// frozen files stay byte-identical.
+pub use sigma_flags as v505_sigma_flags;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -820,7 +1198,11 @@ mod tests {
             2 => vec![ALPHA * (m - 1); N],
             _ => (0..N).map(|_| rng.gen_range(0..Q)).collect(),
         };
-        let rho: Vec<u64> = if c % 5 == 2 { vec![0; N] } else { (0..N).map(|_| rng.gen_range(0..ALPHA)).collect() };
+        let rho: Vec<u64> = if c % 5 == 2 {
+            vec![0; N]
+        } else {
+            (0..N).map(|_| rng.gen_range(0..ALPHA)).collect()
+        };
         let w1h: Vec<u64> = what.iter().map(|&v| v / ALPHA).collect();
         let b: u64 = what.iter().zip(&rho).map(|(&v, &r)| v % ALPHA + r).sum();
         let r = (what.iter().map(|&v| v as u128).sum::<u128>() % Q as u128) as u64;
@@ -835,18 +1217,31 @@ mod tests {
     }
 
     fn certs(tag: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("talus_v484_{tag}_{}", std::process::id()))
+        std::env::temp_dir().join(format!("talus_net_cef_batch_{tag}_{}", std::process::id()))
     }
 
     /// Byte-identical w1/x shares vs the scalar CEF, FIPS HighBits and residue, and the exact
     /// Count of 4,428 ANDs per coordinate (ML-DSA-65, |C| = 5).
     #[tokio::test]
+    #[allow(clippy::needless_range_loop)] // the index is the party number
     async fn cef_batch_equals_scalar_and_counts() {
         let k = 5usize;
         let fx: Vec<Fix> = (0..k).map(|c| fixture(c, 0xCEF5)).collect();
         let mut rng = ChaCha20Rng::seed_from_u64(0x7A1);
-        let tri: Vec<Vec<Vec<TripleShare>>> = (0..k).map(|_| deal_triples(4_500, T, N, &mut rng).unwrap()).collect(); // [coord][party]
-        let need = cef_batch_requirements(&[wb(ALPHA - 1); N], &[wb((Q - 1) / ALPHA); N], wb(2 * N as u64 * ALPHA) + 1, ALPHA, Q, GAMMA2, N).await.unwrap();
+        let tri: Vec<Vec<Vec<TripleShare>>> = (0..k)
+            .map(|_| deal_triples(4_500, T, N, &mut rng).unwrap())
+            .collect(); // [coord][party]
+        let need = cef_batch_requirements(
+            &[wb(ALPHA - 1); N],
+            &[wb((Q - 1) / ALPHA); N],
+            wb(2 * N as u64 * ALPHA) + 1,
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+        )
+        .await
+        .unwrap();
         assert_eq!(need.triples_used(), 4_428, "CEF AND count");
         let mut results = Vec::new();
         for batched in [false, true] {
@@ -862,12 +1257,24 @@ mod tests {
                 tasks.push(tokio::spawn(async move {
                     if batched {
                         let sl: Vec<&[TripleShare]> = tr.iter().map(|v| v.as_slice()).collect();
-                        cef_combine_coords_batch(&p, 0, &rho, &w1h, &bs, ALPHA, Q, GAMMA2, N, &sl, T).await.expect("batch").0
+                        cef_combine_coords_batch(
+                            &p, 0, &rho, &w1h, &bs, ALPHA, Q, GAMMA2, N, &sl, T,
+                        )
+                        .await
+                        .expect("batch")
+                        .0
                     } else {
                         let mut o = Vec::new();
                         for j in 0..rho.len() {
                             let mut tape = Tape::new((j as u64) * 1_000_000);
-                            o.push(cef_combine_coord(&p, &mut tape, &rho[j], &w1h[j], bs[j], ALPHA, Q, GAMMA2, N, &tr[j], T).await.expect("scalar"));
+                            o.push(
+                                cef_combine_coord(
+                                    &p, &mut tape, &rho[j], &w1h[j], bs[j], ALPHA, Q, GAMMA2, N,
+                                    &tr[j], T,
+                                )
+                                .await
+                                .expect("scalar"),
+                            );
                             assert_eq!(tape.triples_used(), 4_428);
                         }
                         o
@@ -884,8 +1291,20 @@ mod tests {
         for j in 0..k {
             for p in 0..N {
                 let (a, b) = (&results[0][p][j], &results[1][p][j]);
-                assert!(a.0.iter().zip(&b.0).all(|(u, v)| u.x == v.x && u.value == v.value) && a.0.len() == b.0.len(), "w1 share differs, coord {j}");
-                assert!(a.1.iter().zip(&b.1).all(|(u, v)| u.x == v.x && u.value == v.value) && a.1.len() == b.1.len(), "x share differs, coord {j}");
+                assert!(
+                    a.0.iter()
+                        .zip(&b.0)
+                        .all(|(u, v)| u.x == v.x && u.value == v.value)
+                        && a.0.len() == b.0.len(),
+                    "w1 share differs, coord {j}"
+                );
+                assert!(
+                    a.1.iter()
+                        .zip(&b.1)
+                        .all(|(u, v)| u.x == v.x && u.value == v.value)
+                        && a.1.len() == b.1.len(),
+                    "x share differs, coord {j}"
+                );
             }
             let open = |bits: &dyn Fn(usize) -> Vec<BitShare>| -> u64 {
                 let l = bits(0).len();
@@ -915,15 +1334,45 @@ mod tests {
         let b0 = p.bytes_sent();
         let ok_sl: Vec<&[TripleShare]> = vec![&pool[..4_428]];
         // empty lanes
-        let (o, _) = cef_combine_coords_batch(&p, 0, &[], &[], &[], ALPHA, Q, GAMMA2, N, &[], T).await.unwrap();
+        let (o, _) = cef_combine_coords_batch(&p, 0, &[], &[], &[], ALPHA, Q, GAMMA2, N, &[], T)
+            .await
+            .unwrap();
         assert!(o.is_empty());
         // wrong raw input point
         let mut bad = rho.clone();
         bad[0][2][5].x ^= 0x08;
-        assert!(cef_combine_coords_batch(&p, 0, &bad, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &ok_sl, T).await.is_err());
+        assert!(cef_combine_coords_batch(
+            &p,
+            0,
+            &bad,
+            &w1h,
+            &[f.b],
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+            &ok_sl,
+            T
+        )
+        .await
+        .is_err());
         // mismatched dealer count
         let short = vec![rho[0][..N - 1].to_vec()];
-        assert!(cef_combine_coords_batch(&p, 0, &short, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &ok_sl, T).await.is_err());
+        assert!(cef_combine_coords_batch(
+            &p,
+            0,
+            &short,
+            &w1h,
+            &[f.b],
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+            &ok_sl,
+            T
+        )
+        .await
+        .is_err());
         // mismatched widths across lanes
         let mut wide = rho[0].clone();
         let extra = wide[1][0];
@@ -931,24 +1380,82 @@ mod tests {
         let two_rho = vec![rho[0].clone(), wide];
         let two_w1h = vec![w1h[0].clone(), w1h[0].clone()];
         let two_sl: Vec<&[TripleShare]> = vec![&pool[..4_428], &pool[4_428..8_856]];
-        assert!(cef_combine_coords_batch(&p, 0, &two_rho, &two_w1h, &[f.b, f.b], ALPHA, Q, GAMMA2, N, &two_sl, T).await.is_err());
+        assert!(cef_combine_coords_batch(
+            &p,
+            0,
+            &two_rho,
+            &two_w1h,
+            &[f.b, f.b],
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+            &two_sl,
+            T
+        )
+        .await
+        .is_err());
         // overlapping original triple slices
         let ov: Vec<&[TripleShare]> = vec![&pool[..4_428], &pool[100..4_528]];
         let same_rho = vec![rho[0].clone(), rho[0].clone()];
-        assert!(cef_combine_coords_batch(&p, 0, &same_rho, &two_w1h, &[f.b, f.b], ALPHA, Q, GAMMA2, N, &ov, T).await.is_err());
+        assert!(cef_combine_coords_batch(
+            &p,
+            0,
+            &same_rho,
+            &two_w1h,
+            &[f.b, f.b],
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+            &ov,
+            T
+        )
+        .await
+        .is_err());
         // short pool
         let sh: Vec<&[TripleShare]> = vec![&pool[..4_427]];
-        assert!(cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &sh, T).await.is_err());
+        assert!(
+            cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &sh, T)
+                .await
+                .is_err()
+        );
         // near-u64::MAX round base
-        assert!(cef_combine_coords_batch(&p, u64::MAX - 100, &rho, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &ok_sl, T).await.is_err());
+        assert!(cef_combine_coords_batch(
+            &p,
+            u64::MAX - 100,
+            &rho,
+            &w1h,
+            &[f.b],
+            ALPHA,
+            Q,
+            GAMMA2,
+            N,
+            &ok_sl,
+            T
+        )
+        .await
+        .is_err());
         // misaligned triple point inside the used range
         let mut tb = pool[..4_428].to_vec();
         tb[4_000].b.x ^= 0x10;
         let tbs: Vec<&[TripleShare]> = vec![&tb];
-        assert!(cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &tbs, T).await.is_err());
+        assert!(
+            cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], ALPHA, Q, GAMMA2, N, &tbs, T)
+                .await
+                .is_err()
+        );
         // unsupported public parameters (|C| >= alpha is impossible here; use m < |C|+1)
-        assert!(cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], Q, Q, GAMMA2, N, &ok_sl, T).await.is_err());
-        assert_eq!(p.bytes_sent(), b0, "a frame was sent before a public-configuration check");
+        assert!(
+            cef_combine_coords_batch(&p, 0, &rho, &w1h, &[f.b], Q, Q, GAMMA2, N, &ok_sl, T)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            p.bytes_sent(),
+            b0,
+            "a frame was sent before a public-configuration check"
+        );
         drop(parties);
         let _ = std::fs::remove_dir_all(&c);
     }

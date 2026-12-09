@@ -4,7 +4,7 @@
 //! where ŷ_i is short (bounded by γ₁/|S|) and a_{i,k} ~ Uniform(Z_q).
 
 use crate::level::{MlDsaLevel, PolyVecOps};
-use crate::params::{N, Q, rand_mod_bound, rand_mod_q};
+use crate::params::{rand_mod_bound, rand_mod_q, N, Q};
 use crate::ring::{mod_add, Poly};
 use crate::sharing::PartyId;
 use rand::Rng;
@@ -47,13 +47,20 @@ pub fn generate_nonce_poly<P: MlDsaLevel>(
         // Higher coefficients: UNIFORM over Z_q
         for _t in 1..threshold {
             let mut a = Poly::zero();
-            for c in &mut a.coeffs { *c = rand_mod_q(rng); }
+            for c in &mut a.coeffs {
+                *c = rand_mod_q(rng);
+            }
             coeffs.push(a);
         }
         poly_coeffs.push(coeffs);
     }
 
-    NonceDkgPoly { party_id, poly_coeffs, threshold, l: P::L }
+    NonceDkgPoly {
+        party_id,
+        poly_coeffs,
+        threshold,
+        l: P::L,
+    }
 }
 
 /// Evaluate party i's polynomial at evaluation point x (party j's ID).
@@ -105,28 +112,35 @@ mod tests {
         rng: &mut ChaCha20Rng,
     ) {
         let n = signing_set.len() as u32;
-        let polys: Vec<_> = signing_set.iter()
+        let polys: Vec<_> = signing_set
+            .iter()
             .map(|&pid| generate_nonce_poly::<P>(pid, n, threshold, rng))
             .collect();
 
-        let nonce_shares: Vec<_> = signing_set.iter().map(|&j| {
-            let evals: Vec<_> = polys.iter().map(|p| evaluate_at::<P>(p, j)).collect();
-            aggregate_nonce_shares::<P>(&evals)
-        }).collect();
+        let nonce_shares: Vec<_> = signing_set
+            .iter()
+            .map(|&j| {
+                let evals: Vec<_> = polys.iter().map(|p| evaluate_at::<P>(p, j)).collect();
+                aggregate_nonce_shares::<P>(&evals)
+            })
+            .collect();
 
         // Expected: sum of constant terms
         let mut y_exp = P::s1_zero();
         for poly in &polys {
             for l in 0..P::L {
                 for k in 0..N {
-                    y_exp.poly_mut(l).coeffs[k] =
-                        mod_add(y_exp.poly_mut(l).coeffs[k], poly.poly_coeffs[l][0].coeffs[k]);
+                    y_exp.poly_mut(l).coeffs[k] = mod_add(
+                        y_exp.poly_mut(l).coeffs[k],
+                        poly.poly_coeffs[l][0].coeffs[k],
+                    );
                 }
             }
         }
 
         // Reconstruct from any T shares
-        let lambdas: Vec<u32> = signing_set.iter()
+        let lambdas: Vec<u32> = signing_set
+            .iter()
             .map(|&pid| lagrange_coefficient(pid, signing_set).unwrap())
             .collect();
         let mut y_rec = P::s1_zero();
@@ -141,8 +155,15 @@ mod tests {
 
         for l in 0..P::L {
             for k in 0..N {
-                assert_eq!(y_rec.poly(l).coeffs[k], y_exp.poly(l).coeffs[k],
-                    "DKG mismatch at l={}, k={}, T={}, set={:?}", l, k, threshold, signing_set);
+                assert_eq!(
+                    y_rec.poly(l).coeffs[k],
+                    y_exp.poly(l).coeffs[k],
+                    "DKG mismatch at l={}, k={}, T={}, set={:?}",
+                    l,
+                    k,
+                    threshold,
+                    signing_set
+                );
             }
         }
     }
@@ -182,18 +203,25 @@ mod tests {
         let all_parties: Vec<u32> = vec![1, 2, 3, 4, 5];
         let n = all_parties.len() as u32;
 
-        let polys: Vec<_> = all_parties.iter()
+        let polys: Vec<_> = all_parties
+            .iter()
             .map(|&pid| generate_nonce_poly::<MlDsa65>(pid, n, threshold, &mut rng))
             .collect();
 
-        let nonce_shares: Vec<_> = all_parties.iter().map(|&j| {
-            let evals: Vec<_> = polys.iter().map(|p| evaluate_at::<MlDsa65>(p, j)).collect();
-            aggregate_nonce_shares::<MlDsa65>(&evals)
-        }).collect();
+        let nonce_shares: Vec<_> = all_parties
+            .iter()
+            .map(|&j| {
+                let evals: Vec<_> = polys.iter().map(|p| evaluate_at::<MlDsa65>(p, j)).collect();
+                aggregate_nonce_shares::<MlDsa65>(&evals)
+            })
+            .collect();
 
         // Reconstruct from {1,2,3}
         let set1 = vec![1u32, 2, 3];
-        let lam1: Vec<u32> = set1.iter().map(|&pid| lagrange_coefficient(pid, &set1).unwrap()).collect();
+        let lam1: Vec<u32> = set1
+            .iter()
+            .map(|&pid| lagrange_coefficient(pid, &set1).unwrap())
+            .collect();
         let mut y1 = <MlDsa65 as MlDsaLevel>::s1_zero();
         for (i, &pid) in set1.iter().enumerate() {
             let idx = (pid - 1) as usize;
@@ -209,7 +237,10 @@ mod tests {
 
         // Reconstruct from {1,3,5}
         let set2 = vec![1u32, 3, 5];
-        let lam2: Vec<u32> = set2.iter().map(|&pid| lagrange_coefficient(pid, &set2).unwrap()).collect();
+        let lam2: Vec<u32> = set2
+            .iter()
+            .map(|&pid| lagrange_coefficient(pid, &set2).unwrap())
+            .collect();
         let mut y2 = <MlDsa65 as MlDsaLevel>::s1_zero();
         for (i, &pid) in set2.iter().enumerate() {
             let idx = (pid - 1) as usize;
@@ -225,8 +256,13 @@ mod tests {
 
         for l in 0..5 {
             for k in 0..N {
-                assert_eq!(y1.poly(l).coeffs[k], y2.poly(l).coeffs[k],
-                    "Different subsets give different reconstruction at l={}, k={}", l, k);
+                assert_eq!(
+                    y1.poly(l).coeffs[k],
+                    y2.poly(l).coeffs[k],
+                    "Different subsets give different reconstruction at l={}, k={}",
+                    l,
+                    k
+                );
             }
         }
     }
@@ -241,9 +277,17 @@ mod tests {
             let poly = generate_nonce_poly::<MlDsa65>(1, signing_set_size, 2, &mut rng);
             for l in 0..5 {
                 for &c in &poly.poly_coeffs[l][0].coeffs {
-                    let centered = if c > Q / 2 { Q as i64 - c as i64 } else { c as i64 };
-                    assert!(centered.unsigned_abs() <= bound as u64,
-                        "constant term coeff {} exceeds bound {}", centered, bound);
+                    let centered = if c > Q / 2 {
+                        Q as i64 - c as i64
+                    } else {
+                        c as i64
+                    };
+                    assert!(
+                        centered.unsigned_abs() <= bound as u64,
+                        "constant term coeff {} exceeds bound {}",
+                        centered,
+                        bound
+                    );
                 }
             }
         }

@@ -54,7 +54,10 @@ impl WireShare {
                 .map_err(|v: Vec<u32>| anyhow!("share row has {} coeffs, expected {N}", v.len()))?;
             polys.push(arr);
         }
-        Ok(PartyShare { party_id: self.party_id, polys })
+        Ok(PartyShare {
+            party_id: self.party_id,
+            polys,
+        })
     }
 }
 
@@ -78,18 +81,22 @@ pub async fn all_deal(
 ) -> Result<BTreeMap<PartyId, PartyShare>> {
     let me = party.my_id();
     // Local dealing: `dealt[k-1]` is the share for party `k` (party_id = k).
-    let dealt = share_coeffs(my_secret, threshold, n, rng)
-        .map_err(|e| anyhow!("share_coeffs: {e:?}"))?;
+    let dealt =
+        share_coeffs(my_secret, threshold, n, rng).map_err(|e| anyhow!("share_coeffs: {e:?}"))?;
 
     // Send each peer its share of MY secret; keep my own.
     for &j in party.peers() {
         let share = &dealt[(j - 1) as usize];
-        party.send_to(round, j, &WireShare::from_share(share)).await?;
+        party
+            .send_to(round, j, &WireShare::from_share(share))
+            .await?;
     }
 
     // Receive, from each other dealer, the share I hold of THEIR secret.
-    let inbound: std::collections::HashMap<PartyId, WireShare> =
-        party.recv_from_all(round).await.context("recv VSS shares")?;
+    let inbound: std::collections::HashMap<PartyId, WireShare> = party
+        .recv_from_all(round)
+        .await
+        .context("recv VSS shares")?;
 
     let mut held: BTreeMap<PartyId, PartyShare> = BTreeMap::new();
     held.insert(me, dealt[(me - 1) as usize].clone());
@@ -115,17 +122,30 @@ pub async fn open(
 ) -> Result<Vec<[u32; N]>> {
     // Input contract: own id = own authenticated id; every configured peer present;
     // each share's id := its TLS-authenticated sender id (a differing declared id is rejected).
-    ensure!(my_share.party_id == party.my_id(), "F_Open: own share id != own authenticated id");
-    party.broadcast(round, &WireShare::from_share(my_share)).await?;
-    let inbound: std::collections::HashMap<PartyId, WireShare> =
-        party.recv_from_all(round).await.context("recv open shares")?;
-    ensure!(inbound.len() == party.peers().len(), "F_Open: missing peer share");
+    ensure!(
+        my_share.party_id == party.my_id(),
+        "F_Open: own share id != own authenticated id"
+    );
+    party
+        .broadcast(round, &WireShare::from_share(my_share))
+        .await?;
+    let inbound: std::collections::HashMap<PartyId, WireShare> = party
+        .recv_from_all(round)
+        .await
+        .context("recv open shares")?;
+    ensure!(
+        inbound.len() == party.peers().len(),
+        "F_Open: missing peer share"
+    );
 
     let mut all: Vec<PartyShare> = Vec::with_capacity(inbound.len() + 1);
     all.push(my_share.clone());
     for (pid, wire) in inbound {
         let mut sh = wire.into_share().context("decode open share")?;
-        ensure!(sh.party_id == pid, "F_Open: declared share id != authenticated sender");
+        ensure!(
+            sh.party_id == pid,
+            "F_Open: declared share id != authenticated sender"
+        );
         sh.party_id = pid;
         all.push(sh);
     }
@@ -156,7 +176,9 @@ mod tests {
         for p in parties {
             tasks.push(tokio::spawn(async move {
                 let rng = ChaCha20Rng::seed_from_u64(1000 + p.my_id() as u64);
-                let held = all_deal(&p, 0, &secret_of(p.my_id()), t, n, rng).await.expect("deal");
+                let held = all_deal(&p, 0, &secret_of(p.my_id()), t, n, rng)
+                    .await
+                    .expect("deal");
                 // Open every dealer's secret (one round each, all parties in lockstep).
                 let mut recon = BTreeMap::new();
                 for d in 1..=n as u32 {
@@ -170,7 +192,11 @@ mod tests {
         for task in tasks {
             let recon = task.await.expect("join");
             for d in 1..=n as u32 {
-                assert_eq!(recon[&d], secret_of(d), "dealer {d}'s secret must reconstruct exactly");
+                assert_eq!(
+                    recon[&d],
+                    secret_of(d),
+                    "dealer {d}'s secret must reconstruct exactly"
+                );
             }
         }
         let _ = std::fs::remove_dir_all(&certs);
@@ -191,7 +217,9 @@ mod tests {
         for p in parties {
             tasks.push(tokio::spawn(async move {
                 let rng = ChaCha20Rng::seed_from_u64(2000 + p.my_id() as u64);
-                let mut held = all_deal(&p, 0, &secret_of(p.my_id()), t, n, rng).await.expect("deal");
+                let mut held = all_deal(&p, 0, &secret_of(p.my_id()), t, n, rng)
+                    .await
+                    .expect("deal");
                 // The cheater corrupts the share it holds of dealer 1 before opening.
                 if p.my_id() == cheater {
                     held.get_mut(&1).unwrap().polys[0][0] ^= 1;

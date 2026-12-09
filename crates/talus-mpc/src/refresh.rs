@@ -151,6 +151,7 @@ impl Drop for ZeroReshare {
 /// Returns an error if the signer set is empty or `threshold` is not in
 /// `[1, num_parties]` (honest-majority sizing is the caller's responsibility,
 /// matching `dealer_free_keygen`).
+#[allow(clippy::needless_range_loop)] // the index is a coordinate shared by several arrays, as in the formula
 pub fn refresh_shares<P: MlDsaLevel>(
     signers: &mut [MpcSignerState<P>],
     threshold: usize,
@@ -174,10 +175,8 @@ pub fn refresh_shares<P: MlDsaLevel>(
     // `s1` (L polys) and `s2` (K polys) sharings respectively. Both `s1` and `s2` are genuine
     // degree-(T-1) sharings (`keygen.rs`), so BOTH must be rotated or a mobile adversary that
     // visits T parties across epochs would harvest T static `s2` shares and recover `s2`.
-    let mut delta_s1: Vec<Vec<Poly>> =
-        (0..num_parties).map(|_| vec![Poly::zero(); P::L]).collect();
-    let mut delta_s2: Vec<Vec<Poly>> =
-        (0..num_parties).map(|_| vec![Poly::zero(); P::K]).collect();
+    let mut delta_s1: Vec<Vec<Poly>> = (0..num_parties).map(|_| vec![Poly::zero(); P::L]).collect();
+    let mut delta_s2: Vec<Vec<Poly>> = (0..num_parties).map(|_| vec![Poly::zero(); P::K]).collect();
 
     // Pass 1 — s1 reshares (each party contributes one degree-(T-1) sharing of ZERO). This
     // pass consumes the RNG exactly as the s1-only refresh did, so the s1 share-set is stable.
@@ -204,7 +203,8 @@ pub fn refresh_shares<P: MlDsaLevel>(
             let mut sub = reshare.eval_at(x);
             for kk in 0..P::K {
                 for k in 0..N {
-                    delta_s2[j][kk].coeffs[k] = mod_add(delta_s2[j][kk].coeffs[k], sub[kk].coeffs[k]);
+                    delta_s2[j][kk].coeffs[k] =
+                        mod_add(delta_s2[j][kk].coeffs[k], sub[kk].coeffs[k]);
                 }
             }
             for p in sub.iter_mut() {
@@ -292,14 +292,21 @@ mod tests {
 
         let before = quorum_shares(&signers, &[1, 2, 3]);
         let s1_before = reconstruct::<MlDsa65>(&before);
-        let snapshot: Vec<_> = signers.iter().map(|s| (s.party_id, s.s1_share.clone())).collect();
+        let snapshot: Vec<_> = signers
+            .iter()
+            .map(|s| (s.party_id, s.s1_share.clone()))
+            .collect();
 
         refresh_shares::<MlDsa65>(&mut signers, 3, &mut rng).expect("refresh");
 
         // Every share moved.
         for s in &signers {
             let old = &snapshot.iter().find(|(p, _)| *p == s.party_id).unwrap().1;
-            assert!(!s1_equal::<MlDsa65>(&s.s1_share, old), "share {} unchanged", s.party_id);
+            assert!(
+                !s1_equal::<MlDsa65>(&s.s1_share, old),
+                "share {} unchanged",
+                s.party_id
+            );
         }
         // Secret is invariant, from two distinct quorums.
         let after_a = reconstruct::<MlDsa65>(&quorum_shares(&signers, &[1, 2, 3]));
@@ -314,8 +321,13 @@ mod tests {
     #[test]
     fn refresh_rotates_and_preserves_s2_too() {
         use talus_core::level::PolyVecOps;
-        let recon_s2 = |signers: &[MpcSignerState<MlDsa65>], set: &[PartyId]| -> <MlDsa65 as MlDsaLevel>::S2Vec {
-            let lambdas: Vec<u32> = set.iter().map(|&pid| lagrange_coefficient(pid, set).unwrap()).collect();
+        let recon_s2 = |signers: &[MpcSignerState<MlDsa65>],
+                        set: &[PartyId]|
+         -> <MlDsa65 as MlDsaLevel>::S2Vec {
+            let lambdas: Vec<u32> = set
+                .iter()
+                .map(|&pid| lagrange_coefficient(pid, set).unwrap())
+                .collect();
             let mut secret = MlDsa65::s2_zero();
             for (i, &pid) in set.iter().enumerate() {
                 let s = signers.iter().find(|s| s.party_id == pid).unwrap();
@@ -336,7 +348,10 @@ mod tests {
         let mut rng = ChaCha20Rng::seed_from_u64(11);
         let (_coord, mut signers) = dealer_free_keygen::<MlDsa65>(3, 5, &mut rng);
         let s2_before = recon_s2(&signers, &[1, 2, 3]);
-        let snap: Vec<_> = signers.iter().map(|s| (s.party_id, s.s2_share.clone())).collect();
+        let snap: Vec<_> = signers
+            .iter()
+            .map(|s| (s.party_id, s.s2_share.clone()))
+            .collect();
 
         refresh_shares::<MlDsa65>(&mut signers, 3, &mut rng).expect("refresh");
 
@@ -345,8 +360,14 @@ mod tests {
             let moved = (0..MlDsa65::K).any(|kk| s.s2_share.poly(kk).coeffs != old.poly(kk).coeffs);
             assert!(moved, "s2 share {} was not rotated", s.party_id);
         }
-        assert!(s2_eq(&s2_before, &recon_s2(&signers, &[1, 2, 3])), "s2 changed (quorum A)");
-        assert!(s2_eq(&s2_before, &recon_s2(&signers, &[2, 4, 5])), "s2 changed (quorum B)");
+        assert!(
+            s2_eq(&s2_before, &recon_s2(&signers, &[1, 2, 3])),
+            "s2 changed (quorum A)"
+        );
+        assert!(
+            s2_eq(&s2_before, &recon_s2(&signers, &[2, 4, 5])),
+            "s2 changed (quorum B)"
+        );
     }
 
     #[test]

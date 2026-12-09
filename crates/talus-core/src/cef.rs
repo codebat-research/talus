@@ -6,7 +6,7 @@
 //! TALUS-MPC pipeline runs the carry elimination ON SHARES in `talus-mpc::cef` and never
 //! opens `w` or `r0` (see the paper's carry-elimination algorithm); do not run this on secret data.
 
-use crate::error::{TalusError, Result};
+use crate::error::{Result, TalusError};
 use crate::level::{MlDsaLevel, PolyVecOps};
 use crate::mldsa::decompose;
 use crate::params::{N, Q};
@@ -39,7 +39,11 @@ pub fn party_cef_share<P: MlDsaLevel>(party_id: PartyId, ay_i: &P::S2Vec) -> Cef
             };
         }
     }
-    CefShare { party_id, w1_share, r0_share }
+    CefShare {
+        party_id,
+        w1_share,
+        r0_share,
+    }
 }
 
 fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
@@ -65,7 +69,9 @@ pub fn lagrange_int(party_id: PartyId, signing_set: &[PartyId]) -> Result<i64> {
     let mut num = 1i128;
     let mut den = 1i128;
     for &j in signing_set {
-        if j == party_id { continue; }
+        if j == party_id {
+            continue;
+        }
         let jj = j as i128;
         num *= -jj;
         den *= i - jj;
@@ -157,7 +163,8 @@ pub fn coordinator_cef_combine<P: MlDsaLevel>(
 ///
 /// Returns `Err` if any coefficient is not an integer (non-consecutive IDs).
 pub fn build_lambda_map(signing_set: &[PartyId]) -> Result<HashMap<PartyId, i64>> {
-    signing_set.iter()
+    signing_set
+        .iter()
         .map(|&pid| lagrange_int(pid, signing_set).map(|l| (pid, l)))
         .collect()
 }
@@ -235,7 +242,8 @@ mod tests {
                     let contrib = if lam >= 0 {
                         ((ay_i.polys[k].coeffs[n] as u64 * lam as u64) % Q as u64) as u32
                     } else {
-                        ((Q as i64 - ((ay_i.polys[k].coeffs[n] as i64 * (-lam)) % Q as i64)) as u64 % Q as u64) as u32
+                        ((Q as i64 - ((ay_i.polys[k].coeffs[n] as i64 * (-lam)) % Q as i64)) as u64
+                            % Q as u64) as u32
                     };
                     w_combined.polys[k].coeffs[n] =
                         ((w_combined.polys[k].coeffs[n] as u64 + contrib as u64) % Q as u64) as u32;
@@ -248,7 +256,11 @@ mod tests {
         for k in 0..6 {
             for n in 0..N {
                 let (w1_direct, _) = decompose(w_combined.polys[k].coeffs[n], MlDsa65::GAMMA2);
-                assert_eq!(w1_cef.polys[k].coeffs[n], w1_direct, "CEF mismatch at k={}, n={}", k, n);
+                assert_eq!(
+                    w1_cef.polys[k].coeffs[n], w1_direct,
+                    "CEF mismatch at k={}, n={}",
+                    k, n
+                );
             }
         }
     }
@@ -274,10 +286,13 @@ mod tests {
                         let contrib = if lam >= 0 {
                             ((ay_i.polys[k].coeffs[n] as u64 * lam as u64) % Q as u64) as u32
                         } else {
-                            ((Q as i64 - ((ay_i.polys[k].coeffs[n] as i64 * (-lam)) % Q as i64)) as u64 % Q as u64) as u32
+                            ((Q as i64 - ((ay_i.polys[k].coeffs[n] as i64 * (-lam)) % Q as i64))
+                                as u64
+                                % Q as u64) as u32
                         };
                         w_combined.polys[k].coeffs[n] =
-                            ((w_combined.polys[k].coeffs[n] as u64 + contrib as u64) % Q as u64) as u32;
+                            ((w_combined.polys[k].coeffs[n] as u64 + contrib as u64) % Q as u64)
+                                as u32;
                     }
                 }
                 shares.push(party_cef_share::<MlDsa65>(pid, &ay_i));
@@ -286,8 +301,11 @@ mod tests {
             for k in 0..6 {
                 for n in 0..N {
                     let (w1_direct, _) = decompose(w_combined.polys[k].coeffs[n], MlDsa65::GAMMA2);
-                    assert_eq!(w1_cef.polys[k].coeffs[n], w1_direct,
-                        "CEF mismatch at k={}, n={}, set={:?}", k, n, signing_set);
+                    assert_eq!(
+                        w1_cef.polys[k].coeffs[n], w1_direct,
+                        "CEF mismatch at k={}, n={}, set={:?}",
+                        k, n, signing_set
+                    );
                 }
             }
         }
@@ -301,8 +319,11 @@ mod tests {
         let alpha = MlDsa65::ALPHA as i128;
         let gamma2 = MlDsa65::GAMMA2 as i128;
         let worst = 10i128 * max_lambda as i128 * (15 * alpha + gamma2 - 1);
-        assert!(worst < i128::MAX / 2 && worst > i128::MIN / 2,
-            "CEF accumulation overflow risk: worst-case = {}", worst);
+        assert!(
+            worst < i128::MAX / 2 && worst > i128::MIN / 2,
+            "CEF accumulation overflow risk: worst-case = {}",
+            worst
+        );
     }
 
     /// Audit fix: `lagrange_int` must not overflow for large honest-majority committees —

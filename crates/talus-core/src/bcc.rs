@@ -61,7 +61,9 @@ pub fn estimate_bcc_rate<P: MlDsaLevel>(trials: usize, rng: &mut impl rand::Rng)
                 break 'outer;
             }
         }
-        if all_ok { pass += 1; }
+        if all_ok {
+            pass += 1;
+        }
     }
     pass as f64 / trials as f64
 }
@@ -119,8 +121,12 @@ mod tests {
             for coeff_idx in [0, 1, 127, 128, 255] {
                 let mut r0 = PolyVec::<6>::zero();
                 r0.polys[poly_idx].coeffs[coeff_idx] = MlDsa65::BCC_BOUND as u32;
-                assert!(!bcc_holds::<MlDsa65>(&r0),
-                    "should fail at poly={}, coeff={}", poly_idx, coeff_idx);
+                assert!(
+                    !bcc_holds::<MlDsa65>(&r0),
+                    "should fail at poly={}, coeff={}",
+                    poly_idx,
+                    coeff_idx
+                );
             }
         }
     }
@@ -129,7 +135,11 @@ mod tests {
     fn test_bcc_rate_approximate() {
         let mut rng = ChaCha20Rng::seed_from_u64(42);
         let rate = estimate_bcc_rate::<MlDsa65>(1000, &mut rng);
-        assert!(rate > 0.15 && rate < 0.55, "BCC rate {} out of expected range", rate);
+        assert!(
+            rate > 0.15 && rate < 0.55,
+            "BCC rate {} out of expected range",
+            rate
+        );
     }
 
     #[test]
@@ -145,29 +155,42 @@ mod tests {
         let p_expected = p_coeff.powi((MlDsa65::K * N) as i32);
 
         // Chi-squared test: χ² = Σ (O-E)²/E
-        let observed_pass = (rate * trials as f64) as f64;
+        let observed_pass = rate * trials as f64;
         let observed_fail = trials as f64 - observed_pass;
         let expected_pass = p_expected * trials as f64;
         let expected_fail = trials as f64 - expected_pass;
         let chi2 = (observed_pass - expected_pass).powi(2) / expected_pass
-                 + (observed_fail - expected_fail).powi(2) / expected_fail;
+            + (observed_fail - expected_fail).powi(2) / expected_fail;
 
         // χ²(1, α=0.01) = 6.635; reject if chi2 > 6.635
-        assert!(chi2 < 6.635,
+        assert!(
+            chi2 < 6.635,
             "BCC rate {:.4} (expected {:.4}), χ²={:.2} > 6.635 (p<0.01)",
-            rate, p_expected, chi2);
+            rate,
+            p_expected,
+            chi2
+        );
     }
 
     #[test]
     fn test_bcc_constants_all_levels() {
         // Verify BCC_BOUND = γ₂ - τ·η for all levels
-        assert_eq!(MlDsa44::BCC_BOUND, MlDsa44::GAMMA2 as i64 - (MlDsa44::TAU as i64 * MlDsa44::ETA as i64));
-        assert_eq!(MlDsa65::BCC_BOUND, MlDsa65::GAMMA2 as i64 - (MlDsa65::TAU as i64 * MlDsa65::ETA as i64));
-        assert_eq!(MlDsa87::BCC_BOUND, MlDsa87::GAMMA2 as i64 - (MlDsa87::TAU as i64 * MlDsa87::ETA as i64));
+        assert_eq!(
+            MlDsa44::BCC_BOUND,
+            MlDsa44::GAMMA2 as i64 - (MlDsa44::TAU as i64 * MlDsa44::ETA as i64)
+        );
+        assert_eq!(
+            MlDsa65::BCC_BOUND,
+            MlDsa65::GAMMA2 as i64 - (MlDsa65::TAU as i64 * MlDsa65::ETA as i64)
+        );
+        assert_eq!(
+            MlDsa87::BCC_BOUND,
+            MlDsa87::GAMMA2 as i64 - (MlDsa87::TAU as i64 * MlDsa87::ETA as i64)
+        );
         // All bounds must be positive for BCC to be useful
-        assert!(MlDsa44::BCC_BOUND > 0);
-        assert!(MlDsa65::BCC_BOUND > 0);
-        assert!(MlDsa87::BCC_BOUND > 0);
+        const { assert!(MlDsa44::BCC_BOUND > 0) };
+        const { assert!(MlDsa65::BCC_BOUND > 0) };
+        const { assert!(MlDsa87::BCC_BOUND > 0) };
     }
 
     #[test]
@@ -183,13 +206,24 @@ mod tests {
         let (w1, r0) = decompose_vec::<MlDsa65>(&w);
         for i in 0..6 {
             for j in 0..N {
-                let (expected_w1, expected_r0) = crate::mldsa::decompose(w.polys[i].coeffs[j], MlDsa65::GAMMA2);
-                assert_eq!(w1.polys[i].coeffs[j], expected_w1,
-                    "w1 mismatch at poly={}, coeff={}", i, j);
+                let (expected_w1, expected_r0) =
+                    crate::mldsa::decompose(w.polys[i].coeffs[j], MlDsa65::GAMMA2);
+                assert_eq!(
+                    w1.polys[i].coeffs[j], expected_w1,
+                    "w1 mismatch at poly={}, coeff={}",
+                    i, j
+                );
                 let r0_val = r0.polys[i].coeffs[j];
-                let r0_signed = if r0_val > Q / 2 { r0_val as i32 - Q as i32 } else { r0_val as i32 };
-                assert_eq!(r0_signed, expected_r0,
-                    "r0 mismatch at poly={}, coeff={}", i, j);
+                let r0_signed = if r0_val > Q / 2 {
+                    r0_val as i32 - Q as i32
+                } else {
+                    r0_val as i32
+                };
+                assert_eq!(
+                    r0_signed, expected_r0,
+                    "r0 mismatch at poly={}, coeff={}",
+                    i, j
+                );
             }
         }
     }

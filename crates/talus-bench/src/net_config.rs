@@ -11,6 +11,8 @@
 //! parties   = 5            # n = |C|
 //! threshold = 3            # T   (needs parties >= 2*threshold - 1)
 //! level     = "ML-DSA-44"  # ML-DSA-44 | ML-DSA-65 | ML-DSA-87
+//! signing_set = [1, 2, 3]  # optional: ascending ids, exactly `threshold` of them; the first
+//!                          # is the coordinator (`networked_party`; default the T smallest ids)
 //!
 //! # every party's REACHABLE host:port (not localhost-only), one entry each:
 //! [[peers]]
@@ -72,6 +74,11 @@ pub struct Committee {
     pub threshold: usize,
     #[serde(default = "default_level")]
     pub level: String,
+    /// The signing set `S` of `networked_party`: ascending ids of committee members, at least
+    /// `threshold` of them; the first is the coordinator. Optional; absent means the binary's
+    /// default (the `T` smallest ids).
+    #[serde(default)]
+    pub signing_set: Option<Vec<u32>>,
 }
 
 fn default_level() -> String {
@@ -126,7 +133,10 @@ impl DeploymentConfig {
                 bail!("duplicate peer id {}", p.id);
             }
             p.addr.parse::<SocketAddr>().with_context(|| {
-                format!("peer {} address '{}' is not a valid host:port", p.id, p.addr)
+                format!(
+                    "peer {} address '{}' is not a valid host:port",
+                    p.id, p.addr
+                )
             })?;
         }
         for k in 1..=n as u32 {
@@ -139,8 +149,21 @@ impl DeploymentConfig {
                 bail!("id {id} out of range 1..={n}");
             }
         }
-        if !matches!(self.committee.level.as_str(), "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87") {
-            bail!("unknown level '{}' (want ML-DSA-44|65|87)", self.committee.level);
+        if let Some(set) = &self.committee.signing_set {
+            let ascending = set.windows(2).all(|w| w[0] < w[1]);
+            let members = set.iter().all(|&i| i >= 1 && i as usize <= n);
+            if !ascending || !members || set.len() != t {
+                bail!("signing_set {set:?} must be ascending ids in 1..={n}, exactly threshold = {t} of them");
+            }
+        }
+        if !matches!(
+            self.committee.level.as_str(),
+            "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87"
+        ) {
+            bail!(
+                "unknown level '{}' (want ML-DSA-44|65|87)",
+                self.committee.level
+            );
         }
         // the certificate binding is all-or-nothing and injective.
         let full = self
@@ -164,7 +187,9 @@ impl DeploymentConfig {
 
     /// true iff the config carries the certificate-to-party binding (BOUND mode).
     pub fn is_bound(&self) -> bool {
-        self.peers.iter().any(|p| p.server_cert_sha3.is_some() || p.client_cert_sha3.is_some())
+        self.peers
+            .iter()
+            .any(|p| p.server_cert_sha3.is_some() || p.client_cert_sha3.is_some())
     }
 
     /// the validated binding (`None` in TEST mode).
@@ -175,21 +200,43 @@ impl DeploymentConfig {
         let mut s = BTreeMap::new();
         let mut c = BTreeMap::new();
         for p in &self.peers {
-            let sf = p.server_cert_sha3.as_deref().ok_or_else(|| anyhow!("peer {} lacks server_cert_sha3", p.id))?;
-            let cf = p.client_cert_sha3.as_deref().ok_or_else(|| anyhow!("peer {} lacks client_cert_sha3", p.id))?;
-            s.insert(p.id, crate::tls::parse_hex32(sf).with_context(|| format!("peer {} server_cert_sha3", p.id))?);
-            c.insert(p.id, crate::tls::parse_hex32(cf).with_context(|| format!("peer {} client_cert_sha3", p.id))?);
+            let sf = p
+                .server_cert_sha3
+                .as_deref()
+                .ok_or_else(|| anyhow!("peer {} lacks server_cert_sha3", p.id))?;
+            let cf = p
+                .client_cert_sha3
+                .as_deref()
+                .ok_or_else(|| anyhow!("peer {} lacks client_cert_sha3", p.id))?;
+            s.insert(
+                p.id,
+                crate::tls::parse_hex32(sf)
+                    .with_context(|| format!("peer {} server_cert_sha3", p.id))?,
+            );
+            c.insert(
+                p.id,
+                crate::tls::parse_hex32(cf)
+                    .with_context(|| format!("peer {} client_cert_sha3", p.id))?,
+            );
         }
-        Ok(Some(crate::net_mesh::PeerCertBinding::new(s, c, self.parties())?))
+        Ok(Some(crate::net_mesh::PeerCertBinding::new(
+            s,
+            c,
+            self.parties(),
+        )?))
     }
 
     /// load a config whose SHA3-256 must equal `pinned` (from the authenticated
     /// provisioning channel, never from the file itself) BEFORE it is parsed.
     pub fn load_pinned(path: &Path, pinned: Option<&[u8; 32]>) -> Result<Self> {
-        let bytes = std::fs::read(path).with_context(|| format!("read config {}", path.display()))?;
+        let bytes =
+            std::fs::read(path).with_context(|| format!("read config {}", path.display()))?;
         if let Some(p) = pinned {
             if &crate::tls::sha3_256(&bytes) != p {
-                bail!("config {} does not match the pinned SHA3-256 digest", path.display());
+                bail!(
+                    "config {} does not match the pinned SHA3-256 digest",
+                    path.display()
+                );
             }
         }
         let text = String::from_utf8(bytes).context("config is not UTF-8")?;
@@ -212,7 +259,12 @@ impl DeploymentConfig {
     pub fn peer_addrs(&self) -> Result<BTreeMap<PartyId, SocketAddr>> {
         let mut m = BTreeMap::new();
         for p in &self.peers {
-            m.insert(p.id, p.addr.parse().with_context(|| format!("peer {} address", p.id))?);
+            m.insert(
+                p.id,
+                p.addr
+                    .parse()
+                    .with_context(|| format!("peer {} address", p.id))?,
+            );
         }
         Ok(m)
     }
@@ -227,6 +279,10 @@ impl DeploymentConfig {
     }
     pub fn threshold(&self) -> usize {
         self.committee.threshold
+    }
+    /// The configured signing set, if any (validated by [`Self::validate`]).
+    pub fn signing_set(&self) -> Option<&[u32]> {
+        self.committee.signing_set.as_deref()
     }
 }
 
@@ -273,9 +329,42 @@ mod tests {
     }
 
     #[test]
+    fn the_signing_set_is_optional_and_checked() {
+        assert_eq!(
+            DeploymentConfig::from_toml(GOOD)
+                .expect("parse")
+                .signing_set(),
+            None
+        );
+        let with_set = GOOD.replace("threshold = 3", "threshold = 3\nsigning_set = [2, 3, 5]");
+        let c = DeploymentConfig::from_toml(&with_set).expect("parse");
+        assert_eq!(c.signing_set(), Some(&[2, 3, 5][..]));
+        for bad in [
+            "[1, 2]",
+            "[3, 2, 1]",
+            "[1, 2, 6]",
+            "[0, 1, 2]",
+            "[1, 1, 2]",
+            "[1, 2, 3, 4]",
+        ] {
+            let text = GOOD.replace(
+                "threshold = 3",
+                &format!("threshold = 3\nsigning_set = {bad}"),
+            );
+            assert!(
+                DeploymentConfig::from_toml(&text).is_err(),
+                "signing_set {bad} must be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_dishonest_majority() {
         let bad = GOOD.replace("parties = 5", "parties = 4"); // 4 < 2*3-1
-        assert!(DeploymentConfig::from_toml(&bad).is_err(), "n<2T-1 must be rejected");
+        assert!(
+            DeploymentConfig::from_toml(&bad).is_err(),
+            "n<2T-1 must be rejected"
+        );
     }
 
     #[test]
@@ -292,8 +381,14 @@ mod tests {
     fn rejects_missing_peer_and_bad_address() {
         // parties=6 but only 5 peer entries → party 6 uncovered.
         let missing = GOOD.replace("parties = 5", "parties = 6");
-        assert!(DeploymentConfig::from_toml(&missing).is_err(), "uncovered peer must be rejected");
+        assert!(
+            DeploymentConfig::from_toml(&missing).is_err(),
+            "uncovered peer must be rejected"
+        );
         let bad_addr = GOOD.replace("127.0.0.1:7003", "not-an-address");
-        assert!(DeploymentConfig::from_toml(&bad_addr).is_err(), "bad address must be rejected");
+        assert!(
+            DeploymentConfig::from_toml(&bad_addr).is_err(),
+            "bad address must be rejected"
+        );
     }
 }

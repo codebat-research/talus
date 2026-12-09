@@ -1,0 +1,12 @@
+# Frozen files: SHA-256 over the file with LF line endings (CRLF is normalised to LF, so
+# the check is independent of git's autocrlf setting).
+# Columns: <sha256 of the whole file> <sha256 of the code below the frozen-file header> <path>
+# The second column equals the hash of the file as measured for the paper (commit 0df74b8,
+# before the header was added). consts.rs is include!()d by both harness binaries and has no
+# header, so both columns are equal.
+# Checked by crates/talus-bench/tests/frozen_files.rs. Do not edit these values to make the
+# test pass: a mismatch means a frozen file was changed.
+aca1da6d7cee28d0c973c1172d0ba6b61f92ed07402bbad0d42e45a34e13eebd 2cbafacab6824fe1a1e9f512284d15303a276d6405ffc6b43057ed358c55c95a crates/talus-bench/src/bin/e2e_v651_tags.rs
+a656ba63dc5a17389e40698fc405f4b0e6a32e5a3f8f583cba8ba7030df18c28 7f9cb9d9abb1fdf93decf49c60d69ba6e565b32416495c46c0c926d43f03f4dc crates/talus-bench/src/bin/e2e_v651_latency.rs
+66f021ffbf42a3e6eb07641b0c1274e634d4f3d9e5f73b9ba38540ef6363bc68 56c418f6e8ced3c5425211fe1c2a09f7db8719cdc11d39e5df110b9fd7659b0c crates/talus-bench/src/bin/gen_bound_fixture_v441.rs
+09764783c8e280c73321966efcf33d78bf697318fc8ad6aa0fc7af128c3d4956 09764783c8e280c73321966efcf33d78bf697318fc8ad6aa0fc7af128c3d4956 crates/talus-bench/src/bin/v584/consts.rs
