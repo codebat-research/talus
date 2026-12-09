@@ -29,7 +29,6 @@ clap = { version = "4", features = ["derive"] }
 # (which pins it with the `std` feature); we reach its types through the
 # `tokio_rustls::rustls` re-export so there is a single, unified rustls version.
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
-rustls-pemfile = "2"
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
 
 [features]
@@ -70,7 +69,6 @@ legacy-cef = ["talus-mpc/legacy-cef"]
 
 [dev-dependencies]
 criterion = { workspace = true }
-paste = "1"
 # SHA-256 for the frozen-file check (tests/frozen_files.rs); already in the tree via talus-mpc.
 ring = { version = "0.17", default-features = false }
 # The equivalence tests also run the library's steps at committees other than (5, 3)
