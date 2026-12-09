@@ -24,7 +24,7 @@ unvalidated-params = []
 # 2|C|(alpha-1) < q: 8 parties at ML-DSA-65/87, 22 at ML-DSA-44). Off by default: no library
 # path uses it. Only the legacy demo binaries of talus-bench (feature `legacy-cef` there) and
 # this module's own tests enable it.
-legacy-cef = []
+legacy-cef = ["dep:rayon"]
 # TEST-ONLY: compiles the reproducible randomness of the preprocessing
 # (`preprocessing::Randomness::Seeded`, the `RandomStreams` trait and
 # `MemberSteps::with_streams`) and makes public the protocol steps that take a caller's random
@@ -44,6 +44,11 @@ legacy-cef = []
 # test builds through its features of the same name. Off in production builds (CI checks it).
 test-deterministic = []
 
+# Index loops that walk several coefficient arrays in step mirror the FIPS 204 pseudocode;
+# newer clippy flags them as `needless_range_loop` (style only), so the lint is off here.
+[lints.clippy]
+needless_range_loop = "allow"
+
 [dependencies]
 talus-core = { workspace = true }
 rand = { workspace = true }
@@ -52,10 +57,11 @@ sha3 = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 zeroize = { workspace = true }
 anyhow = "1"
-# Data-parallelism for the single-process reference: the offline preprocess runs its
-# per-coordinate ρ-gen and CEF loops across cores. Deterministic — each coordinate
-# seeds its own child RNG from the main stream, so results are core-count-independent.
-rayon = "1.11"
+# Data-parallelism for the legacy single-process reference (feature `legacy-cef` only): the
+# offline preprocess runs its per-coordinate ρ-gen and CEF loops across cores. Deterministic —
+# each coordinate seeds its own child RNG from the main stream, so results are
+# core-count-independent.
+rayon = { version = "1.11", optional = true }
 # Ed25519 identity signatures for the authenticated offline transcript (Blame module).
 # `ring` is already the workspace crypto backend (mTLS transport via rustls), so this
 # reuses it rather than introducing a second signature library. The classical identity
